@@ -70,11 +70,14 @@ test('文明は、文明の時代より前の歴史を変えない（記録の�
   }
 });
 
-test('主役の惑星はまだ文明の時代に入っていない（入ったら、この先の設計を Owner と確かめる）', () => {
+// 関所。文明の時代に入ったところ（#285 考える生き物、#301 痕跡）は 2026-12-11 に Owner と確かめた。
+// 次は集落。集落から先は図鑑の文明の絵が建物になり、段階4の絵は Owner 判定で不合格（試作09 の判定待ち）。
+// 落ちたら毎日の更新が止まる（Fail Closed。世界は壊れない）。絵を直すか Owner が良しとしてから、この関所を外す。
+test('主役の惑星の文明はまだ集落に進んでいない（進んだら、文明の絵を Owner と確かめる）', () => {
   const { W } = runAll(MAIN_SEED, LEDGER, MAIN);
-  assert.notEqual(eraOf(W), 'civ', '主役の惑星が文明の時代に入った。docs/creatures.md の「いまの主役の惑星」を更新すること');
-  assert.deepEqual(W.civs, []);
-  assert.deepEqual(W.ruins, []);
+  const reach = civReach(W);
+  assert.ok(reach === '' || reach === 'trace',
+    `主役の惑星の文明が${CIV_JA[reach]}に進んだ。図鑑の文明の絵（viewer/town.mjs、試作09）を Owner と確かめ、docs/creatures.md の「いまの主役の惑星」を更新すること`);
   assert.equal(W.exodus, 0);
 });
 
