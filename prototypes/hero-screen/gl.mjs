@@ -1,0 +1,175 @@
+// 試作10 の描画。WebGL2 を素で使う（ライブラリなし、ビルドなし）。
+// パス: 生き物（観測窓の大きさのテクスチャ）→ 場面 → 明るいところを1/4に縮小 → ぼかし2回 → 合成。
+// 性能（art-bible 8）: DPR は2まで。1フレームが20msを2秒続けて超えたら、描く解像度を下げる。
+import { VS, CREATURE_FS, SCENE_FS, BRIGHT_FS, BLUR_FS, COMPOSE_FS } from './shaders.mjs';
+import { pose, blinkAt, TEX_W, TEX_H } from './rig.mjs';
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) + '\n' + src.split('\n').map((l, i) => `${i + 1}: ${l}`).join('\n').slice(0, 4000));
+  return s;
+}
+function program(gl, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'aPos');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p, i); loc[u.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, u.name); }
+  return { p, loc };
+}
+function target(gl, w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+const set = (gl, loc, name, v) => {
+  const l = loc[name]; if (l == null) return;
+  if (typeof v === 'number') gl.uniform1f(l, v);
+  else if (v.length === 2) gl.uniform2fv(l, v);
+  else if (v.length === 3) gl.uniform3fv(l, v);
+  else gl.uniform4fv(l, v);
+};
+const seti = (gl, loc, name, v) => { if (loc[name] != null) gl.uniform1i(loc[name], v); };
+
+export function createRenderer(canvas, { rig, scene }) {
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+  if (!gl) throw new Error('WebGL2 が使えない');
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const P = {
+    cre: program(gl, CREATURE_FS), scene: program(gl, SCENE_FS),
+    bright: program(gl, BRIGHT_FS), blur: program(gl, BLUR_FS), compose: program(gl, COMPOSE_FS),
+  };
+  const data = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, data);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEX_W, TEX_H, 0, gl.RGBA, gl.FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  const poseBuf = new Float32Array(TEX_W * TEX_H * 4);
+
+  let T = {}, layout = null, scale = 1, dpr = 1;
+  function resize(lay) {
+    layout = lay;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const k = dpr * scale;
+    const W = Math.round(lay.view[0] * k), H = Math.round(lay.view[1] * k);
+    canvas.width = W; canvas.height = H;
+    const cs = Math.round(lay.lens[2] * 2 * k);
+    for (const t of Object.values(T)) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+    T = {
+      cre: target(gl, cs, cs), scene: target(gl, W, H),
+      b0: target(gl, Math.max(1, W >> 2), Math.max(1, H >> 2)), b1: target(gl, Math.max(1, W >> 2), Math.max(1, H >> 2)),
+    };
+  }
+
+  function quad() { gl.drawArrays(gl.TRIANGLES, 0, 3); }
+
+  function frame(t, lensOpen = 1) {
+    const { view, lens, planet, star } = layout;
+    const k = dpr * scale;
+    const R = lens[2];
+    // 設計図の単位 → CSS px。外接の箱が窓の直径の 0.62 に収まるように
+    const ppu = (R * 1.4) / (rig.box.r * 2);
+    const pop = 0.88 + 0.12 * Math.min(1, lensOpen) + Math.sin(Math.min(1, lensOpen) * Math.PI) * 0.05; // 開くときに少しはねる
+    const ppuA = ppu * pop;
+    const focus = [lens[0], lens[1] - R * 0.08];   // 窓の中心より少し上（足もとに地面を見せる）
+    const half = R / ppuA;                          // テクスチャの半分の幅（設計図の単位）
+    const box = [rig.box.cx - half + (lens[0] - focus[0]) / ppuA, rig.box.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
+
+    // 1. 生き物
+    const ps = pose(rig, t, poseBuf);
+    gl.bindTexture(gl.TEXTURE_2D, data);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEX_W, TEX_H, gl.RGBA, gl.FLOAT, ps.data);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.cre.fb);
+    gl.viewport(0, 0, T.cre.w, T.cre.h);
+    gl.useProgram(P.cre.p);
+    const L = P.cre.loc, c = rig.colors;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, data); seti(gl, L, 'uData', 0);
+    seti(gl, L, 'uNPoly', ps.nPoly); seti(gl, L, 'uNEll', ps.nEll); seti(gl, L, 'uNStr', ps.nStr);
+    seti(gl, L, 'uNEye', ps.nEye); seti(gl, L, 'uNSpot', ps.nSpot);
+    seti(gl, L, 'uPattern', rig.pattern); seti(gl, L, 'uCover', rig.cover);
+    set(gl, L, 'uBox', box); set(gl, L, 'uRes', [T.cre.w, T.cre.h]);
+    set(gl, L, 'uOutline', 2.1 / ppuA); set(gl, L, 'uK', rig.smooth); set(gl, L, 'uSteps3', rig.steps3);
+    set(gl, L, 'uBlink', blinkAt(t, rig.id)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w);
+    set(gl, L, 'uLook', [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5]);
+    for (const [u, v] of [['uBase', c.base], ['uShade', c.shade], ['uLight', c.light], ['uBack', c.back], ['uPat', c.pat],
+      ['uInk', c.ink], ['uRim', c.rim], ['uAccent', c.accent], ['uIris', c.iris], ['uBounce', scene.bounce]]) set(gl, L, u, v);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    quad();
+
+    // 2. 場面
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fb);
+    gl.viewport(0, 0, T.scene.w, T.scene.h);
+    gl.useProgram(P.scene.p);
+    const S = P.scene.loc;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.cre.tex); seti(gl, S, 'uCreature', 0);
+    set(gl, S, 'uView', view); set(gl, S, 'uDpr', k); set(gl, S, 'uTime', t);
+    set(gl, S, 'uSeed', scene.seed); set(gl, S, 'uLandTh', scene.landTh); set(gl, S, 'uIce', scene.ice);
+    set(gl, S, 'uLensOpen', lensOpen); set(gl, S, 'uHab', scene.hab);
+    set(gl, S, 'uPlanet', planet); set(gl, S, 'uLens', lens); set(gl, S, 'uStar', star);
+    set(gl, S, 'uCreRect', [lens[0] - R, lens[1] - R, R * 2, R * 2]);
+    // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
+    const bottom = focus[1] + (rig.box.y1 - rig.box.cy) * ppuA;
+    const groundY = lens[1] + R * (scene.hab > 1.5 ? 0.62 : 0.68);
+    const lift = Math.max(0, groundY - bottom - ps.bob * ppuA);
+    const spread = (rig.box.x1 - rig.box.x0) * 0.5 * ppuA * (0.7 + Math.min(0.6, lift / R));
+    set(gl, S, 'uShadow', [focus[0], groundY, spread, spread * 0.22]);
+    for (const [u, v] of Object.entries(scene.colors)) set(gl, S, u, v);
+    quad();
+
+    // 3. ブルーム
+    gl.useProgram(P.bright.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.b0.fb); gl.viewport(0, 0, T.b0.w, T.b0.h);
+    gl.bindTexture(gl.TEXTURE_2D, T.scene.tex); seti(gl, P.bright.loc, 'uTex', 0);
+    set(gl, P.bright.loc, 'uTexel', [1 / T.b0.w, 1 / T.b0.h]);
+    quad();
+    gl.useProgram(P.blur.p);
+    for (let i = 0; i < 2; i++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.b1.fb); gl.bindTexture(gl.TEXTURE_2D, T.b0.tex);
+      set(gl, P.blur.loc, 'uDir', [(1 + i) / T.b0.w, 0]); set(gl, P.blur.loc, 'uRes', [T.b0.w, T.b0.h]); quad();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.b0.fb); gl.bindTexture(gl.TEXTURE_2D, T.b1.tex);
+      set(gl, P.blur.loc, 'uDir', [0, (1 + i) / T.b0.h]); quad();
+    }
+
+    // 4. 合成
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(P.compose.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.scene.tex); seti(gl, P.compose.loc, 'uScene', 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, T.b0.tex); seti(gl, P.compose.loc, 'uBloom', 1);
+    gl.activeTexture(gl.TEXTURE0);
+    set(gl, P.compose.loc, 'uRes', [canvas.width, canvas.height]); set(gl, P.compose.loc, 'uBloomK', 0.7);
+    quad();
+  }
+
+  // 解像度の自動調整（1, 0.75, 0.5）
+  const steps = [1, 0.75, 0.5];
+  let slow = 0;
+  function adapt(dtMs) {
+    if (dtMs > 20) slow += dtMs; else slow = Math.max(0, slow - dtMs * 0.5);
+    if (slow > 2000) {
+      const i = steps.indexOf(scale);
+      if (i < steps.length - 1) { scale = steps[i + 1]; resize(layout); }
+      slow = 0;
+    }
+  }
+
+  return { resize, frame, adapt, get scale() { return scale; }, gl };
+}

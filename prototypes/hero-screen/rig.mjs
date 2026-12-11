@@ -1,0 +1,200 @@
+// 試作10: 主役の1体を、距離場（SDF）の部品の表にする層。
+//
+// 形質の解釈はしない。腕の本数、目の数と位置、触手の本数は viewer/plan.mjs の設計図のまま。
+// ここで決めるのは見せ方だけ（部品を距離場の語彙に置き換える、揺れ方、まばたき）。
+// 描画は gl.mjs のシェーダーが、この表をデータテクスチャとして読む。
+import { bodyPlan, wob, C0 } from '../../viewer/plan.mjs';
+import { palette } from '../../viewer/palette.mjs';
+
+// 2次ベジェを点列にする（端点 a は含めない）
+function quad(a, c, b, n, out) {
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+  }
+}
+
+// 設計図の「塗る形」を多角形にする（ellipsoid 以外）
+function polyOf(s) {
+  if (s.type === 'spike') {
+    if (s.straight) return [s.base, s.tip, s.end];
+    const pts = [s.base];
+    quad(s.base, s.mid, s.tip, 4, pts);
+    quad(s.tip, s.mid2, s.end, 4, pts);
+    return pts;
+  }
+  if (s.type === 'loop') { // draw.mjs の loopPath と同じつなぎ方（中点から中点へ、点を制御点に）
+    const p = s.pts, n = p.length, pts = [];
+    for (let i = 0; i < n; i++) {
+      const q = p[(i + 1) % n], r = p[(i + 2) % n];
+      const m1 = [(p[i][0] + q[0]) / 2, (p[i][1] + q[1]) / 2];
+      const m2 = [(q[0] + r[0]) / 2, (q[1] + r[1]) / 2];
+      if (i === 0) pts.push(m1);
+      quad(m1, q, m2, 3, pts);
+    }
+    pts.pop(); // 最後は始点と同じ
+    return pts;
+  }
+  if (s.type === 'dome') { // draw.mjs の domePath と同じ
+    const p = s.pts, pts = [p[0]];
+    for (let i = 1; i < p.length; i++) quad(p[i - 1], [(p[i - 1][0] + p[i][0]) / 2, p[i][1] - s.apexDrop], p[i], 3, pts);
+    quad(p[p.length - 1], s.skirt, p[0], 4, pts);
+    pts.pop();
+    return pts;
+  }
+  return null;
+}
+
+function membranePoly(s) {
+  const pts = [s.base];
+  quad(s.base, s.ctrl1, s.far, 4, pts);
+  quad(s.far, s.ctrl2, s.end, 4, pts);
+  return pts;
+}
+
+// sRGB の hsl → 0〜1 の rgb
+export function hslRGB(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+export const hexRGB = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+const GROUP = { body: 0, back: 1, wingFront: 2, wingBack: 3 };
+const PATTERN = { plain: 0, spots: 1, stripes: 2, bands: 3, glow: 4 };
+const COVER = { bare: 0, scale: 1, fur: 2, shell: 3 };
+
+// entry は engine/traits.mjs の bestiary() の1件、world は { star, gravity }
+export function buildRig(entry, world) {
+  const plan = bodyPlan(entry, world);
+  const look = entry.look || {};
+  const P = palette(world.star);
+  const c = plan.color;
+
+  const ellipses = plan.body.filter(s => s.type === 'ellipsoid').map(s => [s.cx, s.cy, s.rx, s.ry]);
+  const polys = [];
+  plan.body.filter(s => s.type !== 'ellipsoid').forEach((s, i) => polys.push({ group: GROUP.body, pts: polyOf(s), arm: s.type === 'spike' ? i : -1 }));
+  plan.back.forEach(s => polys.push({ group: GROUP.back, pts: polyOf(s), arm: -1 }));
+  const membranes = plan.limbs.filter(s => s.type === 'membrane').map(s => ({
+    group: s.layer === 'back' ? GROUP.wingBack : GROUP.wingFront,
+    pts: membranePoly(s), pivot: s.base, side: Math.sign(s.far[0] - s.base[0]) || 1,
+  }));
+  const strands = plan.limbs.filter(s => s.type === 'strand').map(s => ({
+    back: s.layer === 'back', pts: s.pts, w0: s.w0, w1: s.w1,
+  }));
+  const eyes = plan.eyes.map(e => [e.x, e.y, e.r, e.kind === 'compound' ? 2 : 1]);
+  // 模様の位置は draw.mjs の patternSVG と同じ決め方（同じ系統なら同じ場所に斑点が出る）
+  const spots = look.pattern === 'spots'
+    ? Array.from({ length: 9 }, (_, i) => [C0 + wob(plan.id, i) * plan.w * 0.58, C0 + wob(plan.id, i + 20) * plan.h * 0.58, 1.8 + Math.abs(wob(plan.id, i + 40)) * 2.6])
+    : [];
+
+  // 外接の箱（揺れの余白を足す）。画面ではこの箱の中心を観測窓の中心に置く
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const add = (x, y, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+  ellipses.forEach(([x, y, rx, ry]) => { add(x - rx, y - ry); add(x + rx, y + ry); });
+  polys.forEach(p => p.pts.forEach(([x, y]) => add(x, y)));
+  membranes.forEach(m => m.pts.forEach(([x, y]) => add(x, y)));
+  strands.forEach(s => s.pts.forEach(([x, y]) => add(x, y, s.w0 + 2)));
+  eyes.forEach(([x, y, r]) => add(x, y, r));
+
+  // 色。影は寒色側へ、光は暖色側へ少しだけ回す（art-bible 4、試作09 の陰影と同じ考え方）
+  const rgb = (dl = 0, ds = 0, dh = 0) => hslRGB(c.h + dh, Math.min(100, Math.max(0, c.s + ds)), Math.min(96, Math.max(4, c.l + dl)));
+  const formK = { seg: 3.2, bell: 2.4, radial: 2.2, spore: 1.6, blob: 2.6 }[plan.form] ?? 2.4;
+
+  return {
+    id: plan.id, form: plan.form, land: plan.land, deep: plan.deep, dark: plan.dark,
+    w: plan.w, h: plan.h,
+    box: { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 },
+    ellipses, polys, membranes, strands, eyes, spots,
+    limb: look.limb || 'none',
+    pattern: PATTERN[look.pattern] ?? 0,
+    cover: COVER[look.cover] ?? 0,
+    smooth: formK,
+    steps3: ['seg', 'radial'].includes(plan.form) ? 1 : 0, // 試作09 の rig の表（体節型と放射腕は3段）
+    colors: {
+      base: rgb(), shade: rgb(-20, 6, -10), light: rgb(14, -4, 8),
+      back: rgb(-24, 4, -6), pat: rgb(-22, 10, 14),
+      ink: hslRGB(c.h, 40, 7), rim: hexRGB(P.glow), accent: hexRGB(P.accent),
+      iris: hslRGB(42, 62, 50), // 焦点は目。強い色はここだけ（art-bible 4）
+    },
+  };
+}
+
+// 時刻 t（秒）の姿勢。描く内容は (系統の形質, t) だけで決まる（乱数は使わない）。
+// 揺れは「遅れて追う」: 付け根から先へ、位相を少しずつ遅らせる（art-bible 3 の付属器）。
+export const TEX_W = 128, TEX_H = 8;
+export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4)) {
+  out.fill(0);
+  const { cx, cy } = rig.box;
+  const bob = Math.sin(t * 0.9) * 1.1, tilt = Math.sin(t * 0.6) * 0.035;
+  const ct = Math.cos(tilt), st = Math.sin(tilt);
+  const X = (x, y) => [cx + (x - cx) * ct - (y - cy) * st, cy + (x - cx) * st + (y - cy) * ct + bob];
+  const put = (row, i, a, b, c2, d) => { const k = (row * TEX_W + i) * 4; out[k] = a; out[k + 1] = b; out[k + 2] = c2; out[k + 3] = d; };
+
+  // 行0: 多角形の点（1テクセルに2点）、行1: 多角形の範囲、行2: 楕円、行3: 紐の点、行4: 目、行5: 斑点
+  const pts = [];
+  const ranges = [];
+  const breathe = 1 + Math.sin(t * 1.8) * 0.022;
+  rig.polys.forEach((p, i) => {
+    const s = pts.length;
+    // 放射腕の腕はゆっくり波打つ（中心のまわりに少し回し、伸び縮みする）
+    const wave = p.arm >= 0 ? Math.sin(t * 1.1 + p.arm * 0.9) : 0;
+    const a = wave * 0.05, k = 1 + wave * 0.035;
+    for (const [x, y] of p.pts) {
+      let dx = x - C0, dy = y - C0;
+      if (p.arm >= 0) { const r = Math.hypot(dx, dy), g = Math.atan2(dy, dx) + a * Math.min(1, r / 30); dx = Math.cos(g) * r * k; dy = Math.sin(g) * r * k; }
+      pts.push(X(C0 + dx, C0 + dy));
+    }
+    ranges.push([s, p.pts.length, p.group]);
+  });
+  rig.membranes.forEach((m, i) => {
+    const s = pts.length;
+    const flap = rig.limb === 'wing' ? Math.sin(t * 2.4 + i * 0.5) * 0.32 : Math.sin(t * 1.5 + i) * 0.14;
+    const a = flap * m.side, ca = Math.cos(a), sa = Math.sin(a);
+    for (const [x, y] of m.pts) {
+      const dx = x - m.pivot[0], dy = y - m.pivot[1];
+      pts.push(X(m.pivot[0] + dx * ca - dy * sa, m.pivot[1] + dx * sa + dy * ca));
+    }
+    ranges.push([s, m.pts.length, m.group]);
+  });
+  for (let i = 0; i < pts.length; i += 2) {
+    const a = pts[i], b = pts[i + 1] || [0, 0];
+    put(0, i >> 1, a[0], a[1], b[0], b[1]);
+  }
+  ranges.forEach((r, i) => put(1, i, r[0], r[1], r[2], 0));
+
+  rig.ellipses.forEach(([x, y, rx, ry], i) => { const [px, py] = X(x, y); put(2, i, px, py, rx * (2 - breathe), ry * breathe); });
+
+  let k = 0;
+  rig.strands.forEach((s, si) => {
+    const n = s.pts.length;
+    const phase = si * 1.3 + (s.back ? Math.PI : 0); // 前後で交互に振る
+    for (let j = 0; j < n; j++) {
+      let [x, y] = s.pts[j];
+      if (j > 0) {
+        const [ax, ay] = s.pts[j - 1];
+        const dx = x - ax, dy = y - ay, l = Math.hypot(dx, dy) || 1;
+        const amp = 2.4 * Math.pow(j / (n - 1), 1.3);
+        const sw = Math.sin(t * 1.7 - j * 0.75 + phase) * amp;
+        x += (-dy / l) * sw; y += (dx / l) * sw;
+      }
+      const [px, py] = X(x, y);
+      const r = (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35; // 試作09: 触手は線ではなく塗る帯にする
+      put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);
+    }
+  });
+
+  rig.eyes.forEach(([x, y, r, kind], i) => { const [px, py] = X(x, y); put(4, i, px, py, r, kind); });
+  rig.spots.forEach(([x, y, r], i) => { const [px, py] = X(x, y); put(5, i, px, py, r, 0); });
+
+  return { data: out, nPoly: ranges.length, nEll: rig.ellipses.length, nStr: k, nEye: rig.eyes.length, nSpot: rig.spots.length, bob };
+}
+
+// まばたき（0 = 開いている、1 = 閉じている）。4.3秒ごとに0.16秒
+export function blinkAt(t, id) {
+  const T = 4.3 + (id % 7) * 0.13, f = (t % T) / T;
+  const w = 0.16 / T;
+  if (f < 1 - w) return 0;
+  return Math.sin(((f - (1 - w)) / w) * Math.PI);
+}

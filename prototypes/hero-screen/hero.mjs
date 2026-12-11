@@ -1,0 +1,164 @@
+// 試作10: 観測室のホーム画面（主役の一枚）。
+// 公開データ（data/）から世界を組み立て、主役の系統を1体選び、WebGL の場面と HTML の枠を組む。
+// 本番の viewer/ と engine/ は読むだけで、変えない。
+import { load } from '../../viewer/bestiary.mjs';
+import { bestiary, CX_JA } from '../../engine/traits.mjs';
+import { describe as describeEvent } from '../../engine/events.mjs';
+import { eraOf, ERA_JA } from '../../engine/era.mjs';
+import { planetAge } from '../../engine/planet.mjs';
+import { C } from '../../engine/constants.mjs';
+import { palette } from '../../viewer/palette.mjs';
+import { creatureSVG } from '../../viewer/draw.mjs';
+import { buildRig, hexRGB } from './rig.mjs';
+import { createRenderer } from './gl.mjs';
+
+const STAR_JA = { red: '赤色矮星', yellow: '黄色い恒星', blue: '青白い恒星' };
+const q = new URLSearchParams(location.search);
+const $ = s => document.querySelector(s);
+
+// 主役の選び方: 目のある系統を先に（焦点が立つ）、複雑さ → 形質の数 → 大きさ → 新しさの順。
+// 決まった順に並べるだけなので、同じ公開データからは同じ系統が選ばれる。
+export function pickHero(list) {
+  const score = e => [e.look?.eyeN > 0 ? 1 : 0, e.cx, e.traits.length, e.sizeStep ?? 0, e.born];
+  return [...list].sort((a, b) => {
+    const A = score(a), B = score(b);
+    for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) return B[i] - A[i];
+    return a.id - b.id;
+  })[0];
+}
+
+const strHash = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) % 1000 / 10; };
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+function sceneOf(W, hero) {
+  const p = palette(W.star);
+  const bg = hexRGB(p.bg), glow = hexRGB(p.glow), accent = hexRGB(p.accent), ground = hexRGB(p.ground), ink = hexRGB(p.ink);
+  const hab = hero.hab === 'land' ? 2 : hero.look?.depth === 'deep' ? 1 : 0;
+  const water0 = mix(mix(bg, accent, 0.34), glow, 0.08), water1 = mix(bg, accent, 0.06);
+  return {
+    seed: strHash(W.seed) + W.planetNo * 3.7,
+    landTh: 0.47 + (0.5 - (W.land ?? 0.4)) * 0.3,
+    ice: Math.min(1.2, Math.max(0.6, 0.75 + (W.T ?? 15) * 0.008)),
+    hab,
+    bounce: hab === 2 ? mix(ground, glow, 0.2) : mix(accent, glow, 0.3).map(v => v * 0.6),
+    colors: {
+      uBg0: mix(bg, accent, 0.05), uBg1: bg.map(v => v * 0.8), uGlow: glow, uAccent: accent,
+      // 惑星は色を4つに絞る（深い海、浅い海、陸、高地）。雲は白1色
+      uOcean: mix(bg, accent, 0.42), uShallow: mix(accent, glow, 0.3).map(v => v * 0.85),
+      uLand: mix(ground, [0.66, 0.68, 0.52], 0.62), uLand2: mix(ground, [0.8, 0.79, 0.68], 0.72),
+      uWater0: hab === 1 ? mix(bg, accent, 0.12) : water0, uWater1: hab === 1 ? bg.map(v => v * 0.6) : water1,
+      uGround: mix(ground, accent, 0.12), uGroundTop: mix(mix(ground, accent, 0.35), glow, 0.18), uInk: ink,
+    },
+  };
+}
+
+function layoutOf() {
+  const lens = $('#lens').getBoundingClientRect();
+  const vw = innerWidth, vh = innerHeight;
+  return {
+    view: [vw, vh],
+    lens: [lens.left + lens.width / 2, lens.top + lens.height / 2, lens.width / 2 - 6],
+    planet: [vw * 0.84, vh * 0.16, Math.min(vw, 480) * 0.34],
+    star: [vw * 0.15, vh * 0.2],
+  };
+}
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function fillUI(W, snapshots, hero) {
+  const p = palette(W.star);
+  const root = document.documentElement.style;
+  root.setProperty('--accent', p.accent); root.setProperty('--glow', p.glow); root.setProperty('--bg', p.bg);
+  root.setProperty('--text', p.text); root.setProperty('--dim', p.dim);
+  const last = snapshots.at(-1);
+  const age = planetAge(W);
+  $('#planet-name').textContent = `${W.planetNo}つ目の星`;
+  $('#star-name').textContent = STAR_JA[W.star] ?? W.star;
+  $('#issue').textContent = `#${last.issueNo}`;
+  $('#issue-date').textContent = `${last.date} ${last.edition === 'morning' ? '朝刊' : '昼刊'}`;
+  $('#year-fill').style.width = `${Math.min(100, (age / C.yearIssues) * 100).toFixed(1)}%`;
+  $('#year-text').textContent = `観測 ${age} / ${C.yearIssues}号`;
+  const era = ERA_JA[eraOf(W)] ?? '';
+  $('#era').textContent = era.endsWith('時代') ? era : `${era}の時代`;
+  $('#habitat').textContent = hero.place;
+  $('#lens-id').textContent = `id ${hero.id}`;
+
+  const [first, ...rest] = hero.traits;
+  $('#hero-title').textContent = first ?? '生き物';
+  $('#hero-sub').textContent = 'の系統';
+  const chips = $('#chips'); chips.textContent = '';
+  for (const t of rest) chips.append(el('span', 'chip', t));
+  const pips = $('#pips'); pips.textContent = '';
+  for (let i = 1; i <= 5; i++) pips.append(el('i', i <= hero.cx ? 'on' : ''));
+  $('#cx-name').textContent = CX_JA[hero.cx] ?? '';
+  $('#hero-meta').textContent = `#${hero.born} に分かれた・${last.issueNo - hero.born}号前`;
+
+  const recent = snapshots.slice(-60).flatMap(s => s.events
+    .filter(e => e.k !== 'super' && !(e.k === 'impact' && e.size === 'small'))
+    .map(e => ({ no: s.issueNo, text: describeEvent(e) })));
+  const ul = $('#events'); ul.textContent = '';
+  if (!recent.length) ul.append(el('li', 'none', '直近60号では大きな出来事はなかった'));
+  for (const r of recent.slice(-2).reverse()) {
+    const li = el('li');
+    li.append(el('b', null, `#${r.no}`), el('span', null, r.text));
+    ul.append(li);
+  }
+}
+
+async function main() {
+  const { W, snapshots } = await load();
+  const list = bestiary(W);
+  const want = Number(q.get('id'));
+  let hero = (want && list.find(e => e.id === want)) || pickHero(list);
+  let world = { star: W.star, gravity: W.gravity };
+  // ?subject=seg など: 試作09 の subjects.json（実値を固めたもの）から主役を借りる。確かめ専用
+  if (q.has('subject')) {
+    const subs = await (await fetch(new URL('../character/subjects.json', import.meta.url))).json();
+    const s = (subs.subjects ?? subs).find(x => x.key === q.get('subject'));
+    if (s) { hero = s.entry; world = { star: s.world.star, gravity: s.world.gravity }; }
+  }
+  if (!hero) throw new Error('いま生きている系統がない');
+  fillUI(W, snapshots, hero);
+  document.body.classList.add('ready');
+
+  const rig = buildRig(hero, world);
+  const scene = sceneOf(W, hero);
+  const canvas = $('#gl');
+  let r;
+  try { r = createRenderer(canvas, { rig, scene }); }
+  catch (e) { // WebGL2 が無い端末: 本番の図鑑カードの絵を窓に置く
+    console.warn(e);
+    $('#lens').insertAdjacentHTML('afterbegin', `<div class="fallback">${creatureSVG(hero, world, { size: 300 })}</div>`);
+    return;
+  }
+  const relayout = () => r.resize(layoutOf());
+  relayout();
+  addEventListener('resize', relayout);
+
+  // ?t=秒 で、その時刻の1枚だけを描いて止める（スクリーンショットと比べのため）
+  const freeze = q.has('t') ? Number(q.get('t')) : null;
+  const ease = x => x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+  const openAt = 0.15, openDur = 1.1;
+  const dbg = q.has('debug') ? $('#debug') : null;
+  if (freeze != null) {
+    r.frame(freeze, ease(Math.max(0, (freeze - openAt) / openDur)));
+    document.body.dataset.frozen = '1';
+    return;
+  }
+  const t0 = performance.now();
+  let prev = t0, acc = [], last = t0;
+  const loop = now => {
+    const t = (now - t0) / 1000;
+    r.frame(t, ease(Math.max(0, (t - openAt) / openDur)));
+    const dt = now - prev; prev = now;
+    r.adapt(dt);
+    if (dbg) {
+      acc.push(dt);
+      if (now - last > 500) { const s = [...acc].sort((a, b) => a - b); dbg.textContent = `${s[s.length >> 1].toFixed(1)}ms・解像度 x${r.scale}`; acc = []; last = now; }
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+main().catch(e => { $('#err').textContent = '組み立てに失敗しました: ' + (e?.message ?? e); console.error(e); });
