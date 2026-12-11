@@ -76,7 +76,14 @@ export function buildRig(entry, world) {
   const polys = [];
   plan.body.filter(s => s.type !== 'ellipsoid').forEach((s, i) => polys.push({ group: GROUP.body, pts: polyOf(s), arm: s.type === 'spike' ? i : -1 }));
   plan.back.forEach(s => polys.push({ group: GROUP.back, pts: polyOf(s), arm: -1 }));
-  const membranes = plan.limbs.filter(s => s.type === 'membrane').map(s => ({
+  // 翼は、設計図のままだと後ろの縁がほぼまっすぐで、細い刃（葉っぱ）に見える。
+  // 数と付け根と先端の位置はそのままに、後ろの縁を下へたわませて膜の幅を出す（見せ方の調整）
+  const widen = s => {
+    if (look.limb !== 'wing') return s;
+    const by = s.base[1], hh = plan.h;
+    return { ...s, ctrl2: [s.ctrl2[0], by + hh * 0.85], end: [s.end[0], by + hh * 0.3] };
+  };
+  const membranes = plan.limbs.filter(s => s.type === 'membrane').map(widen).map(s => ({
     group: s.layer === 'back' ? GROUP.wingBack : GROUP.wingFront,
     pts: membranePoly(s), pivot: s.base, side: Math.sign(s.far[0] - s.base[0]) || 1,
   }));

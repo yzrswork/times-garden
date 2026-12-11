@@ -75,18 +75,67 @@ vec3 cel(vec3 alb, vec3 n, float steps3){
   return c;
 }
 
+// 膜（翼、ひれ）の骨組み。膜の点列は rig.mjs の membranePoly のとおり
+//   0: 付け根、1〜4: 前縁（4 が先端）、5〜n-1: 後ろの縁（n-1 が終わり）
+// 前縁に太い骨（腕）が通り、前縁の中ほど（手首）から指の骨が扇形に出る。後ろの縁は指と指のあいだがくぼむ。
+// 葉っぱのような1枚の板に見えないよう、形そのものに骨の構造を持たせる（こうもりの翼、魚のひれ）。
+const float FINGERS = 4.;
+// w = (腕の骨までの距離, 指の骨までの距離, 付け根からの割合, 0)
+float wing(vec2 p, float d, int s, int n, out vec4 w){
+  vec2 b = P(s), f = P(s + 4), e = P(s + n - 1), W = P(s + 2);
+  float L = max(length(f - b), 1.);
+  float dArm = 1e3;
+  for (int k = 0; k < 4; k++) dArm = min(dArm, sdSeg(p, P(s + k), P(s + k + 1), mix(1.3, .45, float(k) * .25), mix(1.3, .45, float(k + 1) * .25)));
+  vec2 v = p - W, df = normalize(f - W), de = normalize(e - W);
+  float span = max(acos(clamp(dot(df, de), -1., 1.)), .3);
+  float sg = sign(df.x * de.y - df.y * de.x) + step(0., -abs(df.x * de.y - df.y * de.x));
+  float av = atan(sg * (df.x * v.y - df.y * v.x), dot(df, v));   // 先端の向きから、終わりの向きへ測った角度
+  float fa = clamp(av / span, 0., 1.) * FINGERS;
+  float ang = clamp(floor(fa + .5), 1., FINGERS - 1.) / FINGERS * span;
+  vec2 fd = cos(ang) * df + sin(ang) * sg * vec2(-df.y, df.x);
+  float along = max(dot(v, fd), 0.);
+  float dFin = av > 0. ? length(v - fd * along) - mix(.6, .22, clamp(along / L, 0., 1.)) : 1e3;
+  float mid = av > 0. && av < span ? sin(fract(fa) * 3.14159) : 0.;
+  float dm = d + L * .1 * mid * smoothstep(.25, .6, length(v) / L);
+  w = vec4(dArm, dFin, length(p - b) / L, 0.);
+  return min(dm, dArm);
+}
+vec3 wingColor(vec3 root, vec3 tip, vec3 bone, vec4 w, float d, float aa, float ow, out float a){
+  float t = clamp(w.z, 0., 1.);
+  // 膜: 根元は不透明で暗く、先へ行くほど光を通す
+  vec3 c = mix(root, tip, smoothstep(.0, .9, t));
+  c += uRim * (1. - smoothstep(0., 2.4, -(d + ow))) * .25;           // 縁の内側の明るい帯
+  float am = mix(.9, .55, smoothstep(.1, .9, t));
+  // 指の骨
+  float fin = 1. - smoothstep(-aa, aa, w.y);
+  c = mix(c, bone * .78, fin);
+  // 腕の骨（前縁）: 体の色、上に光、外側に輪郭
+  float arm = 1. - smoothstep(-aa, aa, w.x);
+  vec3 armC = mix(bone, bone * 1.25, smoothstep(.0, -.9, w.x));
+  armC = mix(armC, uInk, smoothstep(-aa, aa, w.x + ow * .55));
+  c = mix(c, armC, arm);
+  float edge = smoothstep(-aa, aa, d + ow * .8);
+  c = mix(c, uInk, edge * (1. - arm));
+  a = (1. - smoothstep(-aa, aa, d)) * mix(am, .97, max(max(edge, fin), arm));
+  return c;
+}
+
 void main(){
   vec2 uv = gl_FragCoord.xy / uRes; uv.y = 1. - uv.y;
   vec2 p = uBox.xy + uv * uBox.z;
 
   float dB = 1e3, dK = 1e3, dWf = 1e3, dWb = 1e3, dCore = 1e3;
+  vec4 wF = vec4(0), wB = vec4(0);   // いちばん近い膜の骨組みでの位置（付け根からの距離、角度、骨までの距離、先端までの割合）
   for (int i = 0; i < uNEll; i++){ vec4 e = T(i, 2); float d = sdEll(p - e.xy, e.zw); dB = smin(dB, d, uK); dCore = min(dCore, d); }
   for (int i = 0; i < uNPoly; i++){
     vec4 r = T(i, 1); float d = sdPoly(p, int(r.x), int(r.y)); int g = int(r.z);
     if (g == 0){ dB = smin(dB, d, uK * .8); dCore = min(dCore, d + 1.5); }
     else if (g == 1) dK = min(dK, d);
-    else if (g == 2) dWf = min(dWf, d);
-    else dWb = min(dWb, d);
+    else {
+      vec4 w; d = wing(p, d, int(r.x), int(r.y), w);
+      if (g == 2){ if (d < dWf){ dWf = d; wF = w; } }
+      else if (d < dWb){ dWb = d; wB = w; }
+    }
   }
   int grp = 0; vec4 prev = vec4(0);
   for (int i = 0; i < uNStr; i++){
@@ -120,12 +169,9 @@ void main(){
     float a = 1. - smoothstep(-aa, aa, dK);
     OVER(c, a)
   }
-  // 2. 後ろの膜（翼、ひれ）: 透ける
+  // 2. 後ろの膜（翼、ひれ）: 暗く、透ける
   {
-    vec3 c = mix(uBack * 1.15, uRim, .08);
-    float edge = smoothstep(-aa, aa, dWb + ow * .8);
-    c = mix(c, uInk, edge);
-    float a = (1. - smoothstep(-aa, aa, dWb)) * mix(.55, .95, edge);
+    float a; vec3 c = wingColor(uBack, mix(uBack * 1.3, uRim, .12), uBack * 1.1, wB, dWb, aa, ow, a);
     OVER(c, a)
   }
   // 3. 体（体の塊＋前の触手を、なめらかに溶け合わせた1つの形）
@@ -173,14 +219,10 @@ void main(){
       add += uAccent * exp(-max(dB, 0.) / 7.) * .32 * pulse * (1. - a);
     }
   }
-  // 4. 前の膜
+  // 4. 前の膜: 根元は体の色、先は光を通して明るく
   {
-    vec3 c = mix(uBase * 1.1, uRim, .12);
-    float edge = smoothstep(-aa, aa, dWf + ow * .8);
-    // 膜の筋
-    c = mix(c, uShade, .25 * (1. - smoothstep(.0, .08, abs(fract(atan(p.y - 60., p.x - 60.) * 3.) - .5))));
-    c = mix(c, uInk, edge);
-    float a = (1. - smoothstep(-aa, aa, dWf)) * mix(.62, .95, edge);
+    float a; vec3 c = wingColor(mix(uBase, uShade, .45), mix(uLight, uRim, .22), uBase, wF, dWf, aa, ow, a);
+    a *= 1. - .7 * (1. - smoothstep(-aa, aa, dB + ow));   // 体に重なるところは薄く（顔を隠さない）
     OVER(c, a)
   }
   // 5. 目（焦点）。まばたきで上下につぶれる
@@ -314,6 +356,7 @@ vec3 habitat(vec2 p, vec2 u){
   float t = uTime;
   vec3 col;
   bool land = uHab > 1.5, deep = uHab > .5 && uHab < 1.5;
+  vec3 mid = mix(uBg1 * 1.1, uAccent, .11);
   if (!land){
     col = mix(uWater0, uWater1, smoothstep(-1., 1., u.y));
     if (!deep){
@@ -327,21 +370,61 @@ vec3 habitat(vec2 p, vec2 u){
       col += uGlow * r * .16 * smoothstep(.8, -.8, u.y);
     }
   } else {
-    col = mix(uBg0 * 1.6 + uAccent * .06, uBg1, smoothstep(-1., .6, u.y));
-    col += uGlow * .12 * exp(-length(u - vec2(-.55, -.65)) * 2.2);
+    // 陸: 日の沈んだあとの空。上は夜の色、地平線は恒星の色に染まる（海の場面と見分ける）
+    vec3 top = uBg0 * 1.15 + uAccent * .02, hor = mix(uGlow, uAccent, .5) * .45;
+    col = mix(top, mid, smoothstep(-1., -.1, u.y));
+    col = mix(col, hor, smoothstep(-.15, .38, u.y));
+    // 沈んだ恒星の名残（地平線の下から広がる光）
+    col += mix(uGlow, uAccent, .3) * .3 * exp(-length((u - vec2(.35, .42)) * vec2(.7, 2.4)) * 2.2);
+    // 空の星（上のほうだけ、ゆっくりまたたく）
+    vec2 sc = floor(u * 26.), sf = fract(u * 26.) - .5;
+    float sh = hash12(sc + uSeed);
+    if (sh > .955){
+      float tw = .6 + .4 * sin(t * (1. + sh * 2.) + sh * 40.);
+      col += uGlow * smoothstep(.16, .0, length(sf - (vec2(hash12(sc + 3.), hash12(sc + 5.)) - .5) * .6)) * tw * .7 * smoothstep(.1, -.6, u.y);
+    }
+    // 横に流れる雲（平たい帯。下側が地平線の光を受ける）
+    for (int k = 0; k < 2; k++){
+      float fk = float(k);
+      float cy = -.42 + fk * .3;
+      float n = fbm2(vec2(u.x * (1.4 + fk * .6) + t * (.01 + fk * .006) + uSeed + fk * 4., fk * 3.));
+      float band = smoothstep(.07 + n * .05, .0, abs(u.y - cy - (n - .5) * .12)) * smoothstep(.42, .62, n);
+      vec3 cc = mix(mid * 1.25, hor * 1.15, smoothstep(cy - .05, cy + .05, u.y) * .6 + fk * .3);
+      col = mix(col, cc, band * (.55 - fk * .1));
+    }
   }
   // 主役の背後の淡い光（図と地を分ける）
   col += uGlow * .13 * exp(-length((u - vec2(0., -.1)) * vec2(1., 1.3)) * 2.6);
-  // 遠景の丸い岩（霞む）
+  // 遠景の丸い岩（霞む）。陸では丘を3枚重ね、遠いほど空の色に溶かす（空気遠近）
   float ground = land ? .5 : .56;
-  for (int k = 0; k < 2; k++){
-    float fk = float(k);
-    float ridge = ground + .02 - fk * .07 - (fbm2(vec2(u.x * (1.6 + fk) + uSeed + fk * 9., fk)) - .5) * .22;
-    vec3 far = mix(col, uWater1 * .55 + uGround * .45, (land ? .5 : .38) - fk * .14);
-    col = mix(col, far, smoothstep(ridge - .004, ridge + .004, u.y));
+  if (land){
+    for (int k = 0; k < 3; k++){
+      float fk = float(k);
+      float ridge = ground - .1 + fk * .06 - (fbm2(vec2(u.x * (1.1 + fk * .7) + uSeed + fk * 9., fk)) - .5) * (.26 - fk * .06);
+      vec3 hill = mix(mix(uGround, uBg1, .35) * .8, col, .66 - fk * .24);
+      hill += uGlow * .05 * (1. - fk * .3) * smoothstep(ridge + .03, ridge, u.y);   // 稜線のふちの光
+      col = mix(col, hill, smoothstep(ridge - .004, ridge + .004, u.y));
+    }
+  } else {
+    for (int k = 0; k < 2; k++){
+      float fk = float(k);
+      float ridge = ground + .02 - fk * .07 - (fbm2(vec2(u.x * (1.6 + fk) + uSeed + fk * 9., fk)) - .5) * .22;
+      vec3 far = mix(col, uWater1 * .55 + uGround * .45, .38 - fk * .14);
+      col = mix(col, far, smoothstep(ridge - .004, ridge + .004, u.y));
+    }
   }
-  // 遠くの影（ほかの系統の気配）
+  // 遠くの影（ほかの系統の気配）。陸では空を渡る小さな群れ
+  if (land){
+    for (int k = 0; k < 5; k++){
+      float fk = float(k);
+      vec2 c = vec2(mod(.2 + fk * .13 + t * .02, 2.6) - 1.3 + sin(fk * 2.3) * .05, -.55 + sin(fk * 1.7) * .05 + sin(t * .7 + fk) * .01);
+      vec2 d2 = (u - c) / vec2(.022, .006);
+      float wingV = abs(d2.x) * .35 - d2.y * .9 * (1. + .4 * sin(t * 5. + fk));   // 小さな「へ」の字
+      col = mix(col, mid * .6, smoothstep(.9, .5, length(vec2(d2.x, wingV))) * .55);
+    }
+  }
   for (int k = 0; k < 3; k++){
+    if (land) break;
     float fk = float(k);
     vec2 c = vec2(mod(.4 + fk * .77 + t * (.012 + fk * .004), 2.6) - 1.3, -.35 + fk * .22);
     vec2 d2 = (u - c) / vec2(.07 - fk * .012, .028 - fk * .005);
@@ -356,6 +439,10 @@ vec3 habitat(vec2 p, vec2 u){
     float cx = -1.05 + fk * .34 + (hash12(vec2(fk, uSeed + 1.)) - .5) * .06;
     float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * .12;
     float d = sdRoundBox(u - vec2(cx, top + .6), vec2(w, .6), .07);
+    if (land){   // 上面に苔や草のこぶ（丸いでこぼこ）
+      float bump = .5 + .5 * sin(u.x * 46. + fk * 2.1) * sin(u.x * 19. + fk);
+      d -= .016 * bump * smoothstep(.05, .0, abs(u.y - top)) * step(abs(u.x - cx), w - .03);
+    }
     if (d < dG){ dG = d; topY = top; }
   }
   float px = 1. / uLens.z;
@@ -367,6 +454,14 @@ vec3 habitat(vec2 p, vec2 u){
       vec2 cq = u * 11. + vec2(t * .25, t * .18);
       float c1 = abs(sin(cq.x + sin(cq.y * 1.3 + t * .4))) * abs(sin(cq.y + sin(cq.x * 1.1 - t * .3)));
       g += uGlow * pow(1. - c1, 8.) * .8 * (1. - smoothstep(0., .1, y));
+    } else {                                    // 陸: 上面は草の色、側面は空の光を受けて少し明るい
+      vec3 grass = mix(mix(uGroundTop, uLand, .5), uGlow, .1) * 1.3;
+      float cap = 1. - smoothstep(.05, .065, y + .01 * sin(u.x * 33.));
+      g = mix(g, grass, cap);
+      g = mix(g, grass * 1.35, (1. - smoothstep(-.02, .012, y)) * .8);          // 上面の光
+      g = mix(g, g * .6, smoothstep(.05, .075, y) * (1. - smoothstep(.075, .12, y)));  // 苔の下の影
+      g = mix(g, mix(uGround, uGlow, .18) * .9, .45 * smoothstep(.08, .22, y));   // 側面も空の光を受ける（浮いた板に見せない）
+      g += mix(uGlow, uAccent, .4) * .06 * smoothstep(.1, .3, y) * (1. - smoothstep(.3, .7, y));
     }
     // 接地影
     vec2 sd = (p - uShadow.xy) / uShadow.zw;
@@ -380,11 +475,15 @@ vec3 habitat(vec2 p, vec2 u){
     vec2 q = u + vec2(sin(t * .2 + float(k)) * .02, -t * (land ? -.01 : .012) * (1. + float(k)));
     vec2 cell = floor(q / sz), f = fract(q / sz) - .5;
     float h = hash12(cell + float(k) * 3.3 + uSeed);
-    if (h > (k == 0 ? .86 : .93)){
+    if (h > (k == 0 ? (land ? .93 : .86) : (land ? .97 : .93))){
       vec2 off = vec2(hash12(cell + 7.), hash12(cell + 9.)) - .5;
       vec2 dv = (f - off * .6) * sz * uLens.z; dv.y *= .7;      // 沈みながら少し縦に流れる
       float d = length(dv);
       float r = k == 0 ? 2.2 : 1.;
+      if (land){   // 陸: 小さく明滅する光（ホタルのような生き物の気配）
+        float pul = .5 + .5 * sin(t * (1.3 + h * 2.) + h * 30.);
+        col += mix(uAccent, uGlow, .3) * (smoothstep(1.6, 0., d) * .55 + exp(-d / 3.5) * .16) * pul * (k == 0 ? 1. : .5);
+      } else
       col += mix(uGlow, uAccent, .6) * (smoothstep(r + 1.2, 0., d) * .22 + exp(-d / (r * 2.)) * .08) * (k == 0 ? 1. : .6);
     }
   }
