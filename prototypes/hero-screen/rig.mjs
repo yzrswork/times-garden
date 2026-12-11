@@ -105,6 +105,12 @@ export function buildRig(entry, world) {
   strands.forEach(s => s.pts.forEach(([x, y]) => add(x, y, s.w0 + 2)));
   eyes.forEach(([x, y, r]) => add(x, y, r));
 
+  // 体の塊だけの箱（触手、翼、ひれを除く）。?big で主役を大きく見せるときの基準
+  let c0 = 1e9, d0 = 1e9, c1 = -1e9, d1 = -1e9;
+  const addC = (x, y) => { c0 = Math.min(c0, x); d0 = Math.min(d0, y); c1 = Math.max(c1, x); d1 = Math.max(d1, y); };
+  ellipses.forEach(([x, y, rx, ry]) => { addC(x - rx, y - ry); addC(x + rx, y + ry); });
+  polys.filter(p => p.group === 0).forEach(p => p.pts.forEach(([x, y]) => addC(x, y)));
+
   // 色。影は寒色側へ、光は暖色側へ少しだけ回す（art-bible 4、試作09 の陰影と同じ考え方）
   const rgb = (dl = 0, ds = 0, dh = 0) => hslRGB(c.h + dh, Math.min(100, Math.max(0, c.s + ds)), Math.min(96, Math.max(4, c.l + dl)));
   const formK = { seg: 3.2, bell: 2.4, radial: 2.2, spore: 1.6, blob: 2.6 }[plan.form] ?? 2.4;
@@ -113,6 +119,7 @@ export function buildRig(entry, world) {
     id: plan.id, form: plan.form, land: plan.land, deep: plan.deep, dark: plan.dark,
     w: plan.w, h: plan.h,
     box: { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 },
+    core: { cx: (c0 + c1) / 2, cy: (d0 + d1) / 2, r: Math.max(c1 - c0, d1 - d0) / 2 },
     ellipses, polys, membranes, strands, eyes, spots,
     limb: look.limb || 'none',
     pattern: PATTERN[look.pattern] ?? 0,

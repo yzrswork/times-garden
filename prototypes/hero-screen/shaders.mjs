@@ -306,10 +306,10 @@ vec3 space(vec2 p){
   float dS = length(p - uStar);
   col += uGlow * (exp(-dS / 16.) * 1.4 + exp(-dS / 70.) * .35 + exp(-dS / 220.) * .12);
   col += vec3(1.) * smoothstep(5., 2., dS) * 1.5;
-  // 光条（4本、控えめ）
+  // 光条（控えめ、横を長く縦を短く。左右対称の十字はレンズの安い光に見えるため）
   vec2 q = p - uStar;
-  float ray = exp(-abs(q.y) * .9) * exp(-abs(q.x) / 60.) + exp(-abs(q.x) * .9) * exp(-abs(q.y) / 60.);
-  col += uGlow * ray * .35;
+  float ray = exp(-abs(q.y) * 1.1) * exp(-abs(q.x) / 75.) + exp(-abs(q.x) * 1.4) * exp(-abs(q.y) / 24.) * .45;
+  col += uGlow * ray * .26;
   return col;
 }
 

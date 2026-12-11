@@ -1,5 +1,5 @@
 // 試作10 の確認: 静的サーバーを立て、Chromium で撮る。
-//   node prototypes/hero-screen/shot.mjs [出力先ディレクトリ] [--id=系統] [--perf]
+//   node prototypes/hero-screen/shot.mjs [出力先ディレクトリ] [--id=系統 | --subject=seg] [--big] [--perf]
 // 撮るもの: 入場の途中（0.5秒）と落ち着いた姿（3秒、6秒）、比べ用にいまの本番の最初の画面。
 // --perf はアニメーションを3秒回し、1フレームの中央値を出す（ヘッドレスはソフトウェア描画なので実機の目安にはならない）。
 import { createServer } from 'node:http';
@@ -16,6 +16,7 @@ const out = resolve(args.find(a => !a.startsWith('--')) ?? join(ROOT, 'prototype
 const id = args.find(a => a.startsWith('--id='))?.slice(5);
 const subject = args.find(a => a.startsWith('--subject='))?.slice(10);
 const perf = args.includes('--perf');
+const big = args.includes('--big');
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png' };
 
 const server = createServer(async (req, res) => {
@@ -36,8 +37,8 @@ const errors = [];
 page.on('console', m => { if ((m.type() === 'error' || m.type() === 'warning') && !/ReadPixels/.test(m.text())) errors.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 
-const q = (id ? `&id=${id}` : '') + (subject ? `&subject=${subject}` : '');
-const tag = id ? '-' + id : subject ? '-' + subject : '';
+const q = (id ? `&id=${id}` : '') + (subject ? `&subject=${subject}` : '') + (big ? '&big' : '');
+const tag = (id ? '-' + id : subject ? '-' + subject : '') + (big ? '-big' : '');
 for (const t of [0.5, 3, 6]) {
   await page.goto(`${base}/prototypes/hero-screen/index.html?t=${t}${q}`);
   await page.waitForFunction(() => document.body.dataset.frozen === '1' || document.getElementById('err').textContent, null, { timeout: 60000 });

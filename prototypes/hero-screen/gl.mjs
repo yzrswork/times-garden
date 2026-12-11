@@ -44,7 +44,7 @@ const set = (gl, loc, name, v) => {
 };
 const seti = (gl, loc, name, v) => { if (loc[name] != null) gl.uniform1i(loc[name], v); };
 
-export function createRenderer(canvas, { rig, scene }) {
+export function createRenderer(canvas, { rig, scene, big = false }) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
   if (!gl) throw new Error('WebGL2 が使えない');
   const buf = gl.createBuffer();
@@ -85,13 +85,15 @@ export function createRenderer(canvas, { rig, scene }) {
     const { view, lens, planet, star } = layout;
     const k = dpr * scale;
     const R = lens[2];
-    // 設計図の単位 → CSS px。外接の箱が窓の直径の 0.62 に収まるように
-    const ppu = (R * 1.4) / (rig.box.r * 2);
+    // 設計図の単位 → CSS px。外接の箱が窓の直径の 0.62 に収まるように。
+    // big（見比べ用）: 体の塊が窓の直径の 0.65 になるまで寄る。触手や翼の先は窓の外へはみ出してよい
+    const ppu = big ? Math.min((R * 1.3) / (rig.core.r * 2), (R * 3.2) / (rig.box.r * 2)) : (R * 1.4) / (rig.box.r * 2);
+    const ctr = big ? rig.core : rig.box;
     const pop = 0.88 + 0.12 * Math.min(1, lensOpen) + Math.sin(Math.min(1, lensOpen) * Math.PI) * 0.05; // 開くときに少しはねる
     const ppuA = ppu * pop;
     const focus = [lens[0], lens[1] - R * 0.08];   // 窓の中心より少し上（足もとに地面を見せる）
     const half = R / ppuA;                          // テクスチャの半分の幅（設計図の単位）
-    const box = [rig.box.cx - half + (lens[0] - focus[0]) / ppuA, rig.box.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
+    const box = [ctr.cx - half + (lens[0] - focus[0]) / ppuA, ctr.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
 
     // 1. 生き物
     const ps = pose(rig, t, poseBuf);
@@ -126,7 +128,7 @@ export function createRenderer(canvas, { rig, scene }) {
     set(gl, S, 'uPlanet', planet); set(gl, S, 'uLens', lens); set(gl, S, 'uStar', star);
     set(gl, S, 'uCreRect', [lens[0] - R, lens[1] - R, R * 2, R * 2]);
     // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
-    const bottom = focus[1] + (rig.box.y1 - rig.box.cy) * ppuA;
+    const bottom = focus[1] + (rig.box.y1 - ctr.cy) * ppuA;
     const groundY = lens[1] + R * (scene.hab > 1.5 ? 0.62 : 0.68);
     const lift = Math.max(0, groundY - bottom - ps.bob * ppuA);
     const spread = (rig.box.x1 - rig.box.x0) * 0.5 * ppuA * (0.7 + Math.min(0.6, lift / R));

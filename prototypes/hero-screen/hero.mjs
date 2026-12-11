@@ -81,7 +81,7 @@ function fillUI(W, snapshots, hero) {
   const era = ERA_JA[eraOf(W)] ?? '';
   $('#era').textContent = era.endsWith('時代') ? era : `${era}の時代`;
   $('#habitat').textContent = hero.place;
-  $('#lens-id').textContent = `id ${hero.id}`;
+  $('#lens-id').textContent = `図鑑 No.${hero.id}`;  // 開発用の「id」ではなく、世界の中の言い方に
 
   const [first, ...rest] = hero.traits;
   $('#hero-title').textContent = first ?? '生き物';
@@ -91,7 +91,9 @@ function fillUI(W, snapshots, hero) {
   const pips = $('#pips'); pips.textContent = '';
   for (let i = 1; i <= 5; i++) pips.append(el('i', i <= hero.cx ? 'on' : ''));
   $('#cx-name').textContent = CX_JA[hero.cx] ?? '';
-  $('#hero-meta').textContent = `#${hero.born} に分かれた・${last.issueNo - hero.born}号前`;
+  // ?subject で別の惑星の系統を借りたときは、分かれた号がこの惑星の号より先になる。そのときは号の差を出さない
+  const ago = last.issueNo - hero.born;
+  $('#hero-meta').textContent = ago >= 0 ? `#${hero.born} に分かれた・${ago}号前` : `#${hero.born} に分かれた（別の惑星の系統）`;
 
   const recent = snapshots.slice(-60).flatMap(s => s.events
     .filter(e => e.k !== 'super' && !(e.k === 'impact' && e.size === 'small'))
@@ -125,7 +127,7 @@ async function main() {
   const scene = sceneOf(W, hero);
   const canvas = $('#gl');
   let r;
-  try { r = createRenderer(canvas, { rig, scene }); }
+  try { r = createRenderer(canvas, { rig, scene, big: q.has('big') }); }  // ?big: 主役を大きくした見比べ用（Muse の意見、2026-12-11）
   catch (e) { // WebGL2 が無い端末: 本番の図鑑カードの絵を窓に置く
     console.warn(e);
     $('#lens').insertAdjacentHTML('afterbegin', `<div class="fallback">${creatureSVG(hero, world, { size: 300 })}</div>`);
