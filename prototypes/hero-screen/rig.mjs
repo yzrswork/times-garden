@@ -190,7 +190,8 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
 // 時刻 t（秒）の姿勢。描く内容は (系統の形質, t) だけで決まる（乱数は使わない）。
 // 揺れは「遅れて追う」: 付け根から先へ、位相を少しずつ遅らせる（art-bible 3 の付属器）。
 export const TEX_W = 128, TEX_H = 8;
-export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0) {
+// act（試作11 の反応。無ければいつもの姿）: { flap: 0〜1 羽ばたきの強さ, ft: 触れてからの秒, curl: 0〜1 触手を縮める }
+export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0, act = null) {
   out.fill(0);
   const { cx, cy } = rig.box;
   const bob = Math.sin(t * 0.9) * 1.1, tilt = Math.sin(t * 0.6) * 0.035;
@@ -216,7 +217,8 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
   });
   rig.membranes.forEach((m, i) => {
     const s = pts.length;
-    const flap = rig.limb === 'wing' ? Math.sin(t * 2.4 + i * 0.5) * 0.32 : Math.sin(t * 1.5 + i) * 0.14;
+    const flap = (rig.limb === 'wing' ? Math.sin(t * 2.4 + i * 0.5) * 0.32 : Math.sin(t * 1.5 + i) * 0.14)
+      + (act?.flap ? act.flap * Math.sin(act.ft * 17) * 0.55 : 0);   // 試作11: 驚いて速く羽ばたく
     const a = flap * m.side, ca = Math.cos(a), sa = Math.sin(a);
     for (const [x, y] of m.pts) {
       const dx = x - m.pivot[0], dy = y - m.pivot[1];
@@ -236,6 +238,8 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
   rig.strands.forEach((s, si) => {
     const n = s.pts.length;
     const phase = si * 1.3 + (s.back ? Math.PI : 0); // 前後で交互に振る
+    const curl = 1 - 0.24 * (act?.curl ?? 0);          // 試作11: 触れると触手を根元へ縮める
+    const [bx, by] = s.pts[0];
     for (let j = 0; j < n; j++) {
       let [x, y] = s.pts[j];
       if (j > 0) {
@@ -245,7 +249,7 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
         const sw = Math.sin(t * 1.7 - j * 0.75 + phase) * amp;
         x += (-dy / l) * sw; y += (dx / l) * sw;
       }
-      const [px, py] = X(x, y);
+      const [px, py] = X(bx + (x - bx) * curl, by + (y - by) * curl);
       // 試作09: 触手は線ではなく塗る帯にする。4回目: 先の細いところにも最低の太さ（minR、Muse の意見）
       const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35);
       put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);

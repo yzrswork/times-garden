@@ -85,7 +85,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
 
   // react（試作11 の観察→反応→記録から使う。無ければいつもの姿）:
   //   { look: [x, y] 目の向き（-1〜1）, blink: 0〜1, pop: 大きさの増減（0.05 で5%大きく）, rim: 縁の光の増し（0〜1）, shift: [x, y] CSS px,
-//     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ） }
+//     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ）, limbs: rig.mjs の pose の act（羽ばたき、触手を縮める） }
   let map = null;
   function frame(t, lensOpen = 1, react = null) {
     const { view, lens, planet, star } = layout;
@@ -96,7 +96,9 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     // v4（4回目、Muse 2026-12-13「主役を画面の4〜5割、顔が焦点」）: 体の塊が窓の直径の 0.72 まで寄り、
     //   顔（目の平均）と体の塊の中心のあいだを、窓の中心の少し上に置く。付属器の先は窓の縁で切れてよい
     // 5回目: Muse のレビューで全体を 0.94 倍に引く（触手が一斉に窓の縁で切れて「押し込まれた」感じを和らげる。?pull=0.92 などで見比べ）
-    const ppu = v4 ? Math.min((R * 2 * 0.72 * pull) / (rig.core.r * 2), (R * 4.4 * pull) / (rig.box.r * 2))
+    // 6回目: 目のない型（不定形の多く）は焦点になる顔がなく、0.72 まで寄ると窓いっぱいの石に見える。体の塊を 0.54 に抑え、住む場所を見せる
+    const coreK = rig.eyes.length ? 0.72 : 0.54;
+    const ppu = v4 ? Math.min((R * 2 * coreK * pull) / (rig.core.r * 2), (R * 4.4 * pull) / (rig.box.r * 2))
       : big ? Math.min((R * 1.3) / (rig.core.r * 2), (R * 3.2) / (rig.box.r * 2)) : (R * 1.4) / (rig.box.r * 2);
     const lim = (d) => Math.max(-rig.core.r * 0.3, Math.min(rig.core.r * 0.3, d * 0.55));   // 長い体で尾が切れすぎないように
     const ctr = v4 ? { cx: rig.core.cx + lim(rig.face.cx - rig.core.cx), cy: rig.core.cy + lim(rig.face.cy - rig.core.cy) }
@@ -112,7 +114,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     const box = [ctr.cx - half + (lens[0] - focus[0]) / ppuA, ctr.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
 
     // 1. 生き物
-    const ps = pose(rig, t, poseBuf, v4 ? 2.2 / ppuA : 0);   // v4: 付属器の先も 4.4 CSS px より細くしない
+    const ps = pose(rig, t, poseBuf, v4 ? 2.2 / ppuA : 0, react?.limbs);   // v4: 付属器の先も 4.4 CSS px より細くしない
     gl.bindTexture(gl.TEXTURE_2D, data);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEX_W, TEX_H, gl.RGBA, gl.FLOAT, ps.data);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.cre.fb);

@@ -95,6 +95,7 @@ async function main() {
   const t0 = performance.now();
   const now = () => (performance.now() - t0) / 1000;
   const shellK = hero.look?.cover === 'shell' ? 1.5 : 1;
+  const wing = hero.look?.limb === 'wing';
 
   function react(t) {
     if (!tap) return null;
@@ -111,12 +112,14 @@ async function main() {
     }
     if (tap.region === 'body') {
       // 体: 身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
-      return { look, pop: spring(dt, -0.075 * shellK, 15, 5.5 / shellK), rim: decay(dt, 1, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2, 7), 0], blink: dt < 0.25 ? 0.85 : undefined };
+      return { look, pop: spring(dt, -0.075 * shellK, 15, 5.5 / shellK), rim: decay(dt, 1, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2, 7), 0], blink: dt < 0.25 ? 0.85 : undefined,
+        limbs: { curl: Math.min(1, dt / 0.08) * decay(dt, 1, 1.8), flap: wing ? decay(dt, 0.8, 2.6) : 0, ft: dt } };   // 触手は縮み、翼は驚いてはためく
     }
     // まわり: そちらを見て、少しだけ寄っていく（好奇心）。崖の火なら火がぱっと明るくなり、主役はそちらを長く見る
     const lean = Math.sin(Math.min(1, dt / 1.4) * Math.PI) * 9;
     const fire = tap.spot === 'fire' ? Math.min(1, dt / 0.06) * decay(dt, 1, 1.1) : 0;
-    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(dt - 0.1, 0.015, 9, 3) * (dt > 0.1 ? 1 : 0), fire };
+    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(dt - 0.1, 0.015, 9, 3) * (dt > 0.1 ? 1 : 0), fire,
+      limbs: wing ? { flap: Math.sin(Math.min(1, dt / 1.2) * Math.PI) * 0.7, ft: dt } : null };   // 翼のある系統は、そちらへ寄るときに羽ばたく
   }
 
   function regionAt(x, y) {
