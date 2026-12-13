@@ -624,13 +624,25 @@ void main(){
     if (uRipple.w > 0.){
       bool dust = uRipple.w > 1.5;
       float rr = length((u - uRipple.xy) * (dust ? vec2(1., 3.8) : vec2(1., 1.6))), age = uRipple.z;
-      vec3 rc = dust ? mix(uGround * 1.7 + .05, uGlow, .25) * .6 : mix(uGlow, uWater1, .3) * .7;
-      if (dust) h += rc * .5 * exp(-rr * rr / (.0015 + age * .01)) * exp(-age * 3.);   // 輪の内側に、舞い上がった土のかたまり
-      for (int k = 0; k < 3; k++){
-        float a2 = age - float(k) * (dust ? .3 : .22);
-        if (a2 > 0. && !(dust && k == 2)){
-          float ring = exp(-pow((rr - a2 * (dust ? .22 : .3)) / (.012 + a2 * .018), 2.));
-          h += rc * ring * exp(-a2 * (dust ? 2. : 1.4));
+      vec3 rc = dust ? mix(uGround * 1.7 + .08, uGlow, .3) : mix(uGlow, uWater1, .3) * .7;
+      if (dust){
+        // 10回目（Muse 16:05「土ぼこりが環境の出来事として読めない。輪がはっきりしすぎると UI の輪に戻る」）:
+        //   かたまりを大きく長く、輪は1つで太くぼかし、舞い上がって消える粒を6つ（形を不定に）
+        h += rc * .8 * exp(-rr * rr / (.003 + age * .03)) * exp(-age * 1.1);
+        float ring = exp(-pow((rr - age * .22) / (.035 + age * .035), 2.));
+        h += rc * .55 * ring * exp(-age * 1.);
+        for (int k = 0; k < 6; k++){
+          float a = hash12(vec2(float(k), 7.3)) * 6.2832, sp = .1 + hash12(vec2(float(k), 2.1)) * .12;
+          vec2 c = uRipple.xy + vec2(cos(a) * sp * age, -abs(sin(a)) * sp * .55 * age - .05 * age * age * 0.);
+          c.y -= (.09 + .06 * hash12(vec2(float(k), 5.))) * age;          // 粒は少し舞い上がる
+          float pd = length((u - c) * vec2(1., 1.2));
+          h += rc * 1.1 * exp(-pow(pd / (.011 + .01 * age), 2.)) * exp(-age * 1.3);
+        }
+      } else for (int k = 0; k < 3; k++){
+        float a2 = age - float(k) * .22;
+        if (a2 > 0.){
+          float ring = exp(-pow((rr - a2 * .3) / (.012 + a2 * .018), 2.));
+          h += rc * ring * exp(-a2 * 1.4);
         }
       }
     }
