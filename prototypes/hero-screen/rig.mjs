@@ -121,10 +121,17 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     // 6回目: 胴をゆるい S 字に（3つ目の節から下げ、尾の先で少し上げる）。腹の真ん中が地面に近づき、尾の先は軽く浮く
     const nS = ellipses.length;
     ellipses.forEach((e, i) => { if (i >= 2) { const u = nS > 3 ? (i - 2) / (nS - 3) : 0; e[1] += hd[3] * (0.34 - 0.5 * u * u); } });
-    // 後ろの翼は付け根を3つ目の節の背中へ移し、背中の線より上に立てる（体の後ろの暗い膜のシルエットとして見せる）
-    membranes.filter(m => m.group === GROUP.wingBack).forEach(m => {
-      const np = [s3[0] + s3[2] * 0.1, s3[1] - s3[3] * 0.75], dx = np[0] - m.pivot[0], dy = np[1] - m.pivot[1];
-      m.pts = m.pts.map(([x, y]) => [x + dx, y + dy]); m.pivot = np; m.lift = 0.95;
+    // 翼の付け根を背中の真ん中へ移し、背中の線より上に立てる（Muse 15:10: 頭の真後ろの小さな前の翼は耳か背びれに読める）。
+    // 前の翼は3つ目の節の前寄り、後ろの翼は4つ目の節の上。2枚が胴を挟んで V の字に開く。前の翼は少し大きく
+    const s4 = ellipses[3] ?? s3;
+    // 同じ側に2枚以上あるとき（翼4本など）は、2枚目から付け根を後ろへずらし、角度を寝かせて重ならないようにする（本数を見せる）
+    const nth = { [GROUP.wingFront]: 0, [GROUP.wingBack]: 0 };
+    membranes.forEach(m => {
+      const front = m.group === GROUP.wingFront, j = nth[m.group]++;
+      const np = front ? [s3[0] - s3[2] * 0.25 + j * s3[2] * 0.45, s3[1] - s3[3] * 0.8] : [s4[0] + s4[2] * 0.1 + j * s4[2] * 0.4, s4[1] - s4[3] * 0.8];
+      const k = (front ? 1.2 : 1) * (1 - j * 0.12), dx = np[0] - m.pivot[0], dy = np[1] - m.pivot[1];
+      m.pts = m.pts.map(([x, y]) => [np[0] + (x + dx - np[0]) * k, np[1] + (y + dy - np[1]) * k]); m.pivot = np;
+      m.lift = (front ? 1.25 : 0.95) - j * 0.45;
     });
     let ex0 = 1e9, ex1 = -1e9, ey0 = 1e9, ey1 = -1e9;
     ellipses.forEach(([x, y, rx, ry]) => { ex0 = Math.min(ex0, x - rx); ex1 = Math.max(ex1, x + rx); ey0 = Math.min(ey0, y - ry); ey1 = Math.max(ey1, y + ry); });

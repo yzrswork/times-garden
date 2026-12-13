@@ -79,6 +79,10 @@ function store(key) {
 const spring = (dt, A, w = 15, damp = 5.5) => dt < 0 ? 0 : A * Math.exp(-damp * dt) * Math.cos(w * dt);
 const decay = (dt, A, k = 3) => dt < 0 ? 0 : A * Math.exp(-k * dt);
 const ease = x => x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+// 点が多角形の内側か（偶奇の規則）
+const inPoly = ([x, y], pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+// 整数から 0〜1 の値（反応のゆらぎ用。乱数の代わりの決まった散らし）
+const h01 = n => { let x = (n >>> 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
 
 async function main() {
   const ctx = await setup();
@@ -100,33 +104,46 @@ async function main() {
   const shellK = hero.look?.cover === 'shell' ? 1.5 : 1;
   const wing = hero.look?.limb === 'wing';
   // 慣れ: 体に触れた回数を、触れない時間で減らしながら数える（40秒で約1/e）。身のすくめ方は回数とともに弱まる
-  let habitN = 0, habitT = 0;
+  let habitN = 0, habitT = 0, nTap = 0, lastTapT = -9, lastRecT = -9;
   const habitK = () => Math.exp(-Math.max(0, habitN - 1) * 0.45);
 
+  // 反応（Muse 15:11「視線を先に、ばらつきと間、連打は弱く、体は触れた方から逃げる」を受けた2回目）:
+  //   1. 目は触れた瞬間にそちらへ向く。体の反応は、そのあと lag 秒（0.1〜0.3）遅れて始まる
+  //   2. まばたきの回数（1〜3）、遅れ、気分（ふつう／小さく／そっぽを向く）は、触れた回数と系統から決まるゆらぎ（乱数なし）
+  //   3. 連打（前に触れてから 0.7 秒未満）は反応を弱め、観察ノートにも書かない（記録は前の記録から 1.5 秒あける）
+  //   4. 体は、触れた方向と逆へ逃げるように身をすくめる
   function react(t) {
     if (!tap) return null;
-    const dt = t - tap.t;
+    const dt = t - tap.t, db = dt - tap.lag, w = tap.weak;
     if (dt > 3) { tap = null; return null; }
     const toward = tap.dir;   // 顔から触った場所への向き（-1〜1）
-    const lookMix = Math.min(1, dt / 0.08) * (1 - ease(Math.max(0, (dt - 1.6) / 0.8)));
     const idle = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
-    const look = [idle[0] + (toward[0] - idle[0]) * lookMix, idle[1] + (toward[1] - idle[1]) * lookMix];
+    // 視線: 触れた瞬間（0.06秒）にそちらへ。そっぽを向く気分なら、遅れのあと反対へそらし、1秒ほどで戻る
+    let tgt = toward;
+    if (tap.mood === 'away' && db > 0 && db < 1.1) tgt = [-toward[0] * 0.9, toward[1] * 0.3 - 0.3];
+    const lookMix = Math.min(1, dt / 0.06) * (1 - ease(Math.max(0, (dt - 1.6) / 0.8)));
+    const look = [idle[0] + (tgt[0] - idle[0]) * lookMix, idle[1] + (tgt[1] - idle[1]) * lookMix];
+    const on = db > 0 ? 1 : 0;
     if (tap.region === 'eye') {
-      // 目: 触った方を見返し、2回まばたきして、少しはねる
-      const b = (c) => Math.max(0, 1 - Math.abs(dt - c) / 0.07);
-      return { look, blink: Math.max(b(0.32), b(0.55), blinkAt(t, hero.id)), pop: spring(dt - 0.05, 0.035, 12, 4.5) * (dt > 0.05 ? 1 : 0) };
+      // 目: 触った方を見返し、1〜3回まばたきして、少しはねる
+      const b = (c) => Math.max(0, 1 - Math.abs(db - c) / 0.07);
+      let bl = blinkAt(t, hero.id);
+      for (let i = 0; i < tap.blinks; i++) bl = Math.max(bl, b(0.06 + i * 0.22));
+      return { look, blink: bl, pop: spring(db, 0.035 * w, 12, 4.5) * on };
     }
     if (tap.region === 'body') {
-      // 体: 身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
-      const h = tap.habit ?? 1;   // 慣れるほど弱く（1 → 0 へ）
-      return { look, pop: spring(dt, -0.075 * shellK * h, 15, 5.5 / shellK), rim: decay(dt, 0.35 + 0.65 * h, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2 * h, 7), 0], blink: dt < 0.25 * h ? 0.85 : undefined,
-        limbs: { curl: Math.min(1, dt / 0.08) * decay(dt, h, 1.8), flap: wing ? decay(dt, 0.8 * h, 2.6) : 0, ft: dt } };   // 触手は縮み、翼は驚いてはためく
+      // 体: 触れた方向と逆へ逃げるように身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
+      const h = (tap.habit ?? 1) * w;   // 慣れるほど、連打ほど弱く
+      const flee = decay(db, 14 * h, 3.2) * on;
+      return { look, pop: spring(db, -0.075 * shellK * h, 15, 5.5 / shellK) * on, rim: decay(db, (0.35 + 0.65 * h), 3.2) * on,
+        shift: [-toward[0] * flee + Math.sin(db * 55) * decay(db, 2.2 * h, 7) * on, -toward[1] * flee * 0.5], blink: db > 0 && db < 0.25 * h ? 0.85 : undefined,
+        limbs: { curl: Math.min(1, Math.max(0, db) / 0.08) * decay(db, h, 1.8), flap: wing ? decay(db, 0.8 * h, 2.6) * on : 0, ft: Math.max(0, db) } };   // 触手は縮み、翼は驚いてはためく
     }
-    // まわり: そちらを見て、少しだけ寄っていく（好奇心）。崖の火なら火がぱっと明るくなり、主役はそちらを長く見る
-    const lean = Math.sin(Math.min(1, dt / 1.4) * Math.PI) * 9;
+    // まわり: 先に目がそちらへ向き、遅れて少し寄っていく（好奇心）。崖の火なら火がぱっと明るくなる。そっぽを向く気分なら寄らない
+    const lean = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.4) * Math.PI) * 9 * w;
     const fire = tap.spot === 'fire' ? Math.min(1, dt / 0.06) * decay(dt, 1, 1.1) : 0;
-    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(dt - 0.1, 0.015, 9, 3) * (dt > 0.1 ? 1 : 0), fire,
-      limbs: wing ? { flap: Math.sin(Math.min(1, dt / 1.2) * Math.PI) * 0.7, ft: dt } : null };   // 翼のある系統は、そちらへ寄るときに羽ばたく
+    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire,
+      limbs: wing && tap.mood !== 'away' ? { flap: Math.sin(Math.min(1, Math.max(0, db) / 1.2) * Math.PI) * 0.7 * w, ft: Math.max(0, db) } : null };   // 翼のある系統は、そちらへ寄るときに羽ばたく
   }
 
   function regionAt(x, y) {
@@ -136,8 +153,10 @@ async function main() {
     const dir = [Math.max(-1, Math.min(1, fx / 90)), Math.max(-1, Math.min(1, fy / 90))];
     const eyeR = Math.max(34, m.R * 0.2);
     if ((hero.look?.eyeN ?? 0) > 0 && Math.hypot(fx, fy) < eyeR) return { region: 'eye', dir };
-    const cx = x - m.coreP[0], cy = y - m.coreP[1];
-    if (Math.hypot(cx, cy) < m.coreR * 0.95) return { region: 'body', dir };
+    // 体: 設計図の楕円（少し広め）と体の多角形に入っているか。体の塊の外接円だと、細長い体では地面まで「体」になった
+    const rp = [(x - m.focus[0]) / m.ppuA + m.ctr.cx, (y - m.focus[1]) / m.ppuA + m.ctr.cy];
+    const inEll = ctx.rig.ellipses.some(([ex, ey, rx, ry]) => ((rp[0] - ex) / (rx * 1.15)) ** 2 + ((rp[1] - ey) / (ry * 1.15)) ** 2 < 1);
+    if (inEll || ctx.rig.polys.some(p => p.group === 0 && inPoly(rp, p.pts))) return { region: 'body', dir };
     // まわり: 窓の座標 u（中心 0、半径 1、下が正）で、崖の火、地面、空に分ける（試作10 の shaders.mjs の位置と同じ）
     const u = [(x - m.lens[0]) / m.R, (y - m.lens[1]) / m.R];
     const fire = ctx.scene.fire && hero.place === '陸' && Math.hypot(u[0] + 0.8, u[1] - 0.08) < 0.16;
@@ -184,13 +203,20 @@ async function main() {
     const { region, dir, spot } = regionAt(x, y);
     const t = now();
     if (region === 'body') { habitN = habitN * Math.exp(-(t - habitT) / 40) + 1; habitT = t; }
-    tap = { t, region, dir, spot, habit: region === 'body' ? habitK() : 1 };
+    // ゆらぎ: 触れた回数と系統の番号から決める（乱数は使わない）。5回に1回ほど小さく、7回に1回ほどそっぽを向く
+    nTap++;
+    const r1 = h01(hero.id * 7919 + nTap), r2 = h01(hero.id * 104729 + nTap * 31), r3 = h01(nTap * 2654435761 + hero.id);
+    const rapid = t - lastTapT < 0.7; lastTapT = t;
+    const mood = rapid ? 'small' : region !== 'body' && r1 < 0.14 ? 'away' : r1 < 0.34 ? 'small' : 'normal';
+    tap = { t, region, dir, spot, habit: region === 'body' ? habitK() : 1, lag: 0.1 + r2 * 0.2, blinks: mood === 'small' ? 1 : 1 + Math.floor(r3 * 3),
+      mood, weak: rapid ? 0.35 : mood === 'small' ? 0.55 : 1 };
     const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
     const lb = lens.getBoundingClientRect();
     rp.style.left = `${x - lb.left}px`; rp.style.top = `${y - lb.top}px`;
     lens.append(rp); setTimeout(() => rp.remove(), 800);
     $('#hint').classList.add('gone');
-    record(region, spot);
+    // 記録は、前の記録から 1.5 秒あけたときだけ（連打で行を埋めるのが近道にならないように）
+    if (t - lastRecT >= 1.5) { lastRecT = t; record(region, spot); }
   }
   lens.addEventListener('pointerdown', onTap);
 
@@ -230,6 +256,7 @@ async function main() {
       const m = r.map;
       const U = { fire: [-0.8, 0.08], sky: [0.35, -0.62], ground: [0.2, 0.62], around: [-0.75, 0.45] }[reg];
       const pt = reg === 'eye' ? m.faceP : reg === 'body' ? [m.coreP[0] + m.coreR * 0.45, m.coreP[1] + m.coreR * 0.2] : [m.lens[0] + U[0] * m.R, m.lens[1] + U[1] * m.R];
+      lastRecT = -9; lastTapT = -9;   // 撮影用の一括の触れ方は、連打の扱いにしない
       onTap({ clientX: pt[0], clientY: pt[1] });
     }
   }
@@ -244,7 +271,7 @@ async function main() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  window.__tg = { get map() { return r.map; } };   // 撮影用: 顔と体の画面上の位置
+  window.__tg = { get map() { return r.map; }, get tap() { return tap; } };   // 撮影用: 顔と体の画面上の位置、いまの反応
   document.body.dataset.ready = '1';
 }
 

@@ -1,4 +1,4 @@
-// 試作11 の反応を動画（webm）で撮る: 目 → 体 → まわり（火のある場面は崖の火、無ければ地面）→ 空 → 観察ノート。
+// 試作11 の反応を動画（webm）で撮る: 目（すぐもう1回）→ 体（すぐもう1回）→ まわり（火のある場面は崖の火、無ければ地面）→ 空 → 観察ノート。
 //   node prototypes/observe-loop/record.mjs 出力先 [c2820]
 // ヘッドレスはソフトウェア描画なので、動きのなめらかさは実機の目安にならない。mp4 にするなら ffmpeg で変換する
 import { createServer } from 'node:http';
@@ -22,7 +22,12 @@ await page.waitForTimeout(2200);
 const m = await page.evaluate(() => { const m = window.__tg.map; return { face: m.faceP, core: m.coreP, coreR: m.coreR, lens: m.lens, R: m.R }; });
 const U = (u, v) => [m.lens[0] + u * m.R, m.lens[1] + v * m.R];
 const taps = [m.face, [m.core[0] + m.coreR * 0.45, m.core[1] + m.coreR * 0.2], subject === 'c2820' ? U(-0.8, 0.08) : U(0.2, 0.62), U(0.35, -0.62)];
-for (const [x, y] of taps) { await page.mouse.click(x, y); await page.waitForTimeout(2300); }
+// 目と体は、2回目を 0.3 秒後に重ねる（連打は弱い反応で、記録もしない）
+for (const [k, [x, y]] of taps.entries()) {
+  await page.mouse.click(x, y);
+  if (k < 2) { await page.waitForTimeout(300); await page.mouse.click(x, y); }
+  await page.waitForTimeout(2300);
+}
 await page.click('#note-btn'); await page.waitForTimeout(1500);
 const v = page.video(); await ctx.close(); console.log(await v.path());
 await browser.close(); server.close();

@@ -399,7 +399,7 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
       float strata = smoothstep(.35, .5, abs(fract(q.y * 13. + sin(q.x * 6.) * .2) - .5));
       cliff *= .86 + .14 * strata;
       float inner = smoothstep(-.12, 0., d) * step(0., -sgn * q.x);              // 窓の内側を向く縁
-      cliff += mix(hor, uGlow, .3) * .42 * inner;
+      cliff += mix(hor, uGlow, .3) * .55 * inner;
       cliff = mix(cliff, cliff * 1.4 + hor * .14, smoothstep(.035, 0., abs(q.y + hb.y - .02)) * .8);   // 頂の縁
       col = mix(col, cliff, 1. - smoothstep(-.004, .004, d));
       // 崖のくぼみ（暗い横穴）。痕跡の段階なら、奥に小さな火
@@ -414,7 +414,8 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
           float flame = smoothstep(1., .2, length(vec2(fp.x * (1. + fp.y * .6), fp.y)));
           vec3 fire = mix(vec3(1., .55, .22), uGlow, .25);
           col = mix(col, fire * 1.35, flame * .9);
-          col += fire * .32 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (18. - 10. * boost)) * fl * (1. + 1.2 * boost);   // 横穴の内側を照らす
+          // 横穴の内側を照らす橙のにじみ。6回目（Muse）: 炎は大きくせず、にじみの半径を約1.8倍に
+          col += fire * .26 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (10. - 5. * boost)) * fl * (1. + 1.2 * boost);
         }
       }
     }
@@ -535,11 +536,15 @@ vec3 habitat(vec2 p, vec2 u){
     float fk = float(k);
     float w = .17 + hash12(vec2(fk, uSeed)) * .07;
     float cx = -1.05 + fk * .34 + (hash12(vec2(fk, uSeed + 1.)) - .5) * .06;
-    float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * mix(.12, .05, uFocusK * (land ? 1. : 0.));   // v4 の陸は段差を小さく（主役の尾が乗る面）
+    float vk = uFocusK * (land ? 1. : 0.);
+    // v4 の陸: 主役の下は段差を小さく（尾が乗る面）。6回目（Muse）: 平らな明るい帯が水面や氷の棚に読めるので、
+    // 窓の両端へ向けてブロックを段々に下げ（丘の頂に見せる）、上面にゆるい起伏を付ける
+    float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * mix(.12, .05, vk) + vk * .13 * cx * cx;
     float d = sdRoundBox(u - vec2(cx, top + .6), vec2(w, .6), .07);
     if (land){   // 上面に苔や草のこぶ（丸いでこぼこ）
       float bump = .5 + .5 * sin(u.x * 46. + fk * 2.1) * sin(u.x * 19. + fk);
       d -= .016 * bump * smoothstep(.05, .0, abs(u.y - top)) * step(abs(u.x - cx), w - .03);
+      d -= vk * .018 * sin(u.x * 9. + fk * 1.3 + uSeed) * smoothstep(.06, .0, abs(u.y - top));   // ゆるい起伏
     }
     if (d < dG){ dG = d; topY = top; }
   }
@@ -561,6 +566,8 @@ vec3 habitat(vec2 p, vec2 u){
       g = mix(g, mix(uGround, uGlow, .18) * .9, .45 * smoothstep(.08, .22, y));   // 側面も空の光を受ける（浮いた板に見せない）
       g += mix(uGlow, uAccent, .4) * .06 * smoothstep(.1, .3, y) * (1. - smoothstep(.3, .7, y));
     }
+    // 6回目（Muse）: 地面の明るさは主役の真下に絞り、両端を落とす
+    if (land) g *= mix(1., .45 + .55 * exp(-pow((p.x - uShadow.x) / uLens.z, 2.) * 2.4), uFocusK);
     // 接地影
     vec2 sd = (p - uShadow.xy) / uShadow.zw;
     g *= 1. - .55 * smoothstep(1., .1, length(sd));
