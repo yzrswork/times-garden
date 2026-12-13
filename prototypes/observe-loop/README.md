@@ -28,6 +28,8 @@ python3 -m http.server 8000      # リポジトリのルートで
 
 node prototypes/observe-loop/shot.mjs [出力先] [--subject=c2820]
 #   待機 → 目 → 体 → まわり → もう一度目 → 観察ノート、の順に撮る。反応は実時間で動くので画素の一致は求めない
+node prototypes/observe-loop/record.mjs [出力先] [c2820]
+#   目 → 体 → まわり → 空 → 観察ノート を動画（webm）で撮る。反応の動きを見る用
 ```
 
 ## 遊び方と中身

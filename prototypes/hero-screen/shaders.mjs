@@ -394,12 +394,13 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
     q.x += .035 * sin(q.y * 11. + uSeed + float(k)) + .02 * sin(q.y * 23. + float(k) * 3.);   // 縦の面のでこぼこ
     float d = sdRoundBox(q, hb, .09);
     if (d < .02){
-      vec3 cliff = mix(mix(uGround, uBg1, .5), mid, .2) * .5;
+      // 6回目: 崖が闇に沈んで輪郭が読めなかったので、地肌を少し明るく、窓の内側の縁と頂の光を強く（空気遠近で遠景よりは暗いまま）
+      vec3 cliff = mix(mix(uGround, uBg1, .5), mid, .3) * .66;
       float strata = smoothstep(.35, .5, abs(fract(q.y * 13. + sin(q.x * 6.) * .2) - .5));
       cliff *= .86 + .14 * strata;
       float inner = smoothstep(-.12, 0., d) * step(0., -sgn * q.x);              // 窓の内側を向く縁
-      cliff += mix(hor, uGlow, .3) * .3 * inner;
-      cliff = mix(cliff, cliff * 1.25 + hor * .08, smoothstep(.03, 0., abs(q.y + hb.y - .02)) * .7);   // 頂の縁
+      cliff += mix(hor, uGlow, .3) * .42 * inner;
+      cliff = mix(cliff, cliff * 1.4 + hor * .14, smoothstep(.035, 0., abs(q.y + hb.y - .02)) * .8);   // 頂の縁
       col = mix(col, cliff, 1. - smoothstep(-.004, .004, d));
       // 崖のくぼみ（暗い横穴）。痕跡の段階なら、奥に小さな火
       if (k == 0){
