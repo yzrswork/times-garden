@@ -407,12 +407,13 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
         float cave = length(vec2(cv.x, max(cv.y, 0.) * 1.4 + min(cv.y, 0.)));
         col = mix(col, uInk * 1.4, (1. - smoothstep(.92, 1.08, cave)) * .9);
         if (uFire > .5){
-          float fl = .75 + .25 * sin(t * 9.) * sin(t * 5.3 + 1.) + .1 * sin(t * 17.);
-          vec2 fp = (u - vec2(-.8, .08)) / vec2(.03, .045 * fl);
+          float boost = max(0., uFire - 1.);                 // 試作11: 触れると火がぱっと明るくなる（1 を超えたぶん）
+          float fl = (.75 + .25 * sin(t * 9.) * sin(t * 5.3 + 1.) + .1 * sin(t * 17.)) * (1. + 1.1 * boost);
+          vec2 fp = (u - vec2(-.8, .08)) / vec2(.03 * (1. + .5 * boost), .045 * fl);
           float flame = smoothstep(1., .2, length(vec2(fp.x * (1. + fp.y * .6), fp.y)));
           vec3 fire = mix(vec3(1., .55, .22), uGlow, .25);
           col = mix(col, fire * 1.35, flame * .9);
-          col += fire * .32 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * 18.) * fl;   // 横穴の内側を照らす
+          col += fire * .32 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (18. - 10. * boost)) * fl * (1. + 1.2 * boost);   // 横穴の内側を照らす
         }
       }
     }

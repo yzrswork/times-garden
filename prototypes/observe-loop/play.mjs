@@ -29,7 +29,8 @@ function notesOf(ctx) {
   const { hero, world, civ, W } = ctx;
   const L = hero.look ?? {};
   const out = [];
-  const add = (region, key, text, earth = '') => out.push({ region, key, text, earth });
+  // spot: まわりの中の、触れる場所（sky 空、ground 地面、fire 崖の火、any どこでも）
+  const add = (region, key, text, earth = '', spot = 'any') => out.push({ region, key, text, earth, spot });
   if ((L.eyeN ?? 0) > 0) {
     const kind = L.eyeKind === 'compound' ? '複眼' : 'レンズの目';
     add('eye', 'eye-n', `目は${L.eyeN}つ。${kind}。のぞき込むと、こちらを見返す`, '地球でも目は、生き物の歴史の中で40〜65回、別々に生まれたと見積もられている（Salvini-Plawen と Mayr 1977）。');
@@ -45,11 +46,12 @@ function notesOf(ctx) {
   if (L.limb && L.limb !== 'none' && LIMB_JA[L.limb]) {
     add('around', 'limb', `${LIMB_JA[L.limb]}が${L.limbN}本。体のまわりでゆっくり動いている`, L.limb === 'wing' ? '地球でも飛ぶ力は、昆虫、翼竜、鳥、コウモリで別々に生まれた。' : '');
   }
-  add('around', 'place', `住む場所は「${hero.place}」`);
+  add('around', 'place', `住む場所は「${hero.place}」`, '', 'ground');
   add('around', 'born', hero.parent != null ? `#${hero.born} に、系統 ${hero.parent} から分かれた` : `#${hero.born} に分かれた`);
-  add('around', 'star', STAR_NOTE[world.star] ?? '');
+  add('around', 'star', STAR_NOTE[world.star] ?? '', '', 'sky');
   if (civ) {
-    add('around', 'civ', `#${civ.from ?? civ.stageFrom} から、この系統には${STAGE_JA[civ.stage] ?? civ.stage}がある。崖のくぼみに火が見える`);
+    add('around', 'civ', `崖のくぼみに火がある。#${civ.from ?? civ.stageFrom} から、この系統には${STAGE_JA[civ.stage] ?? civ.stage}がある`,
+      'ヒトの祖先が火を使った跡は、およそ100万年前の洞窟の地層から見つかっている（Wonderwerk 洞窟、Berna ほか 2012）。日常的に使い始めた時期は論争中。', civ.stage === 'trace' ? 'fire' : 'any');
   }
   // まだ見えない行: 何が起きると見えるかだけを書く（予告であって、報酬ではない）
   const locked = [];
@@ -111,9 +113,10 @@ async function main() {
       // 体: 身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
       return { look, pop: spring(dt, -0.075 * shellK, 15, 5.5 / shellK), rim: decay(dt, 1, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2, 7), 0], blink: dt < 0.25 ? 0.85 : undefined };
     }
-    // まわり: そちらを見て、少しだけ寄っていく（好奇心）
+    // まわり: そちらを見て、少しだけ寄っていく（好奇心）。崖の火なら火がぱっと明るくなり、主役はそちらを長く見る
     const lean = Math.sin(Math.min(1, dt / 1.4) * Math.PI) * 9;
-    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(dt - 0.1, 0.015, 9, 3) * (dt > 0.1 ? 1 : 0) };
+    const fire = tap.spot === 'fire' ? Math.min(1, dt / 0.06) * decay(dt, 1, 1.1) : 0;
+    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(dt - 0.1, 0.015, 9, 3) * (dt > 0.1 ? 1 : 0), fire };
   }
 
   function regionAt(x, y) {
@@ -125,12 +128,21 @@ async function main() {
     if ((hero.look?.eyeN ?? 0) > 0 && Math.hypot(fx, fy) < eyeR) return { region: 'eye', dir };
     const cx = x - m.coreP[0], cy = y - m.coreP[1];
     if (Math.hypot(cx, cy) < m.coreR * 0.95) return { region: 'body', dir };
-    return { region: 'around', dir };
+    // まわり: 窓の座標 u（中心 0、半径 1、下が正）で、崖の火、地面、空に分ける（試作10 の shaders.mjs の位置と同じ）
+    const u = [(x - m.lens[0]) / m.R, (y - m.lens[1]) / m.R];
+    const fire = ctx.scene.fire && hero.place === '陸' && Math.hypot(u[0] + 0.8, u[1] - 0.08) < 0.16;
+    const spot = fire ? 'fire' : u[1] > 0.33 ? 'ground' : u[1] < -0.12 ? 'sky' : 'any';
+    return { region: 'around', dir, spot };
   }
 
   const REG_JA = { eye: '目', body: '体', around: 'まわり' };
-  function record(region) {
-    const n = notes.find(x => x.region === region && !st.seen.has(x.key));
+  const SPOT_JA = { sky: '空', ground: '地面', fire: '崖の火' };
+  function record(region, spot = 'any') {
+    // まわりは、触れた場所（空、地面、崖の火）の行を先に。無ければ、どこでもよい行
+    const open = x => x.region === region && !st.seen.has(x.key);
+    const n = region === 'around'
+      ? notes.find(x => open(x) && x.spot === spot) ?? notes.find(x => open(x) && x.spot === 'any')
+      : notes.find(open);
     const k = toast.querySelector('.k'), p = toast.querySelector('p');
     k.textContent = ''; p.textContent = '';
     if (n) {
@@ -143,9 +155,12 @@ async function main() {
       count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
     } else {
       const left = notes.filter(x => !st.seen.has(x.key));
-      k.append(`観察ノート・${REG_JA[region]}`);
+      const where = region === 'around' && SPOT_JA[spot] ? SPOT_JA[spot] : REG_JA[region];
+      // 次に触れる場所の手がかり: まだ行の残っている場所を1つだけ挙げる
+      const hint = left[0] ? (left[0].region === 'around' && SPOT_JA[left[0].spot] ? SPOT_JA[left[0].spot] : REG_JA[left[0].region]) : '';
+      k.append(`観察ノート・${where}`);
       p.textContent = left.length
-        ? `${REG_JA[region]}のことは、いまはこれ以上分からない。ほかの場所にも、まだ記録していないことがある（${left.length}つ）`
+        ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${left.length}つある（たとえば${hint}）`
         : 'いま見えることは、すべて記録した。号が進むと、また新しいことが見えてくる';
     }
     toast.classList.remove('show'); void toast.offsetWidth; toast.classList.add('show');
@@ -154,30 +169,40 @@ async function main() {
 
   function onTap(e) {
     const x = e.clientX, y = e.clientY;
-    const { region, dir } = regionAt(x, y);
-    tap = { t: now(), region, dir };
+    const { region, dir, spot } = regionAt(x, y);
+    tap = { t: now(), region, dir, spot };
     const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
     const lb = lens.getBoundingClientRect();
     rp.style.left = `${x - lb.left}px`; rp.style.top = `${y - lb.top}px`;
     lens.append(rp); setTimeout(() => rp.remove(), 800);
     $('#hint').classList.add('gone');
-    record(region);
+    record(region, spot);
   }
   lens.addEventListener('pointerdown', onTap);
 
   function fillSheet() {
     const ol = sheet.querySelector('ol'); ol.textContent = '';
     sheet.querySelector('.sub').textContent = `${hero.traits[0]}の系統（図鑑 No.${hero.id}）・記録 ${shown()}/${total}。触れた場所で、記録されることが変わる`;
-    for (const n of [...notes, ...locked]) {
-      const li = document.createElement('li');
-      const isLocked = n.key.startsWith('lock-'), seen = st.seen.has(n.key);
-      li.append(Object.assign(document.createElement('span'), { className: 'r', textContent: REG_JA[n.region] }));
-      const body = document.createElement('span');
-      if (isLocked) { li.className = 'locked'; body.textContent = `${n.text}（${n.when}）`; }
-      else if (seen) { body.textContent = n.text; if (n.earth) body.append(Object.assign(document.createElement('span'), { className: 'earth', textContent: '地球では: ' + n.earth })); }
-      else { li.className = 'locked'; body.textContent = `まだ記録していない（${REG_JA[n.region]}に触れると分かる）`; }
-      li.append(body); ol.append(li);
+    // 場所ごとにまとめる。記録した行を並べ、まだの行は「あと N つ」の1行にまとめる（同じ空行を並べない）
+    const row = (tag, cls, fill) => {
+      const li = document.createElement('li'); if (cls) li.className = cls;
+      li.append(Object.assign(document.createElement('span'), { className: 'r', textContent: tag }));
+      const body = document.createElement('span'); fill(body); li.append(body); ol.append(li);
+    };
+    for (const reg of ['eye', 'body', 'around']) {
+      const all = notes.filter(n => n.region === reg);
+      if (!all.length) continue;
+      for (const n of all.filter(n => st.seen.has(n.key))) row(REG_JA[reg], '', body => {
+        body.textContent = n.text;
+        if (n.earth) body.append(Object.assign(document.createElement('span'), { className: 'earth', textContent: '地球では: ' + n.earth }));
+      });
+      const rest = all.filter(n => !st.seen.has(n.key));
+      if (rest.length) {
+        const spots = [...new Set(rest.map(n => SPOT_JA[n.spot]).filter(Boolean))];
+        row(REG_JA[reg], 'locked', body => { body.textContent = `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる）`; });
+      }
     }
+    for (const n of locked) row('予告', 'locked future', body => { body.textContent = `${n.text}（${n.when}）`; });
   }
   btn.addEventListener('click', () => { fillSheet(); sheet.classList.add('open'); });
   sheet.querySelector('.close').addEventListener('click', () => sheet.classList.remove('open'));
@@ -188,7 +213,8 @@ async function main() {
     r.frame(0.01, 1);
     for (const reg of q.get('taps').split(',')) {
       const m = r.map;
-      const pt = reg === 'eye' ? m.faceP : reg === 'body' ? [m.coreP[0] + m.coreR * 0.45, m.coreP[1] + m.coreR * 0.2] : [m.lens[0] - m.R * 0.75, m.lens[1] + m.R * 0.45];
+      const U = { fire: [-0.8, 0.08], sky: [0.35, -0.62], ground: [0.2, 0.62], around: [-0.75, 0.45] }[reg];
+      const pt = reg === 'eye' ? m.faceP : reg === 'body' ? [m.coreP[0] + m.coreR * 0.45, m.coreP[1] + m.coreR * 0.2] : [m.lens[0] + U[0] * m.R, m.lens[1] + U[1] * m.R];
       onTap({ clientX: pt[0], clientY: pt[1] });
     }
   }

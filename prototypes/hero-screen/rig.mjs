@@ -118,6 +118,14 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     hd[0] -= fwd; hd[1] -= hd[3] * 0.08; eyes.forEach(e => { e[0] -= fwd; e[1] -= hd[3] * 0.08; });
     nk[2] = hd[2] * 0.42; nk[3] = hd[3] * 0.42;
     nk[0] = ((hd[0] + hd[2]) + (s3[0] - s3[2])) / 2; nk[1] = (hd[1] + s3[1]) / 2 + hd[3] * 0.1;
+    // 6回目: 胴をゆるい S 字に（3つ目の節から下げ、尾の先で少し上げる）。腹の真ん中が地面に近づき、尾の先は軽く浮く
+    const nS = ellipses.length;
+    ellipses.forEach((e, i) => { if (i >= 2) { const u = nS > 3 ? (i - 2) / (nS - 3) : 0; e[1] += hd[3] * (0.34 - 0.5 * u * u); } });
+    // 後ろの翼は付け根を3つ目の節の背中へ移し、背中の線より上に立てる（体の後ろの暗い膜のシルエットとして見せる）
+    membranes.filter(m => m.group === GROUP.wingBack).forEach(m => {
+      const np = [s3[0] + s3[2] * 0.1, s3[1] - s3[3] * 0.75], dx = np[0] - m.pivot[0], dy = np[1] - m.pivot[1];
+      m.pts = m.pts.map(([x, y]) => [x + dx, y + dy]); m.pivot = np; m.lift = 0.95;
+    });
     let ex0 = 1e9, ex1 = -1e9, ey0 = 1e9, ey1 = -1e9;
     ellipses.forEach(([x, y, rx, ry]) => { ex0 = Math.min(ex0, x - rx); ex1 = Math.max(ex1, x + rx); ey0 = Math.min(ey0, y - ry); ey1 = Math.max(ey1, y + ry); });
     const ocx = (ex0 + ex1) / 2, ocy = (ey0 + ey1) / 2;
@@ -128,7 +136,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     polys.forEach(p => p.pts = p.pts.map(([x, y]) => T(x, y)));
     strands.forEach(s2 => s2.pts = s2.pts.map(([x, y]) => T(x, y)));
     membranes.forEach(m => {
-      const up = -m.side * 0.62, cu = Math.cos(up), su = Math.sin(up);   // 翼を背中より上へ開く
+      const up = -m.side * (m.lift ?? 0.62), cu = Math.cos(up), su = Math.sin(up);   // 翼を背中より上へ開く
       m.pts = m.pts.map(([x, y]) => { const dx = x - m.pivot[0], dy = y - m.pivot[1]; return T(m.pivot[0] + dx * cu - dy * su, m.pivot[1] + dx * su + dy * cu); });
       m.pivot = T(m.pivot[0], m.pivot[1]);
     });

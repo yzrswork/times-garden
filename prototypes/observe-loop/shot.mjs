@@ -31,13 +31,16 @@ page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 const tag = subject ? '-' + subject : '';
 await page.goto(`${base}/prototypes/observe-loop/index.html?fresh${subject ? '&subject=' + subject : ''}`);
 await page.waitForFunction(() => document.body.dataset.ready === '1' || document.getElementById('err').textContent, null, { timeout: 60000 });
+await page.waitForFunction(() => window.__tg?.map, null, { timeout: 60000 });   // 最初の1フレームが描かれるまで
 await page.waitForTimeout(2600);
 await page.screenshot({ path: join(out, `0-idle${tag}.png`) });
 const map = await page.evaluate(() => { const m = window.__tg.map; return { face: m.faceP, core: m.coreP, coreR: m.coreR, lens: m.lens, R: m.R }; });
 const shots = [
   ['1-eye', map.face, 260],
   ['2-body', [map.core[0] + map.coreR * 0.45, map.core[1] + map.coreR * 0.2], 90],
-  ['3-around', [map.lens[0] - map.R * 0.72, map.lens[1] + map.R * 0.35], 700],
+  // まわり: 火のある場面は崖の火（窓の座標 u = (-0.8, 0.08)）、無ければ地面。そのあと空
+  subject === 'c2820' ? ['3-fire', [map.lens[0] - map.R * 0.8, map.lens[1] + map.R * 0.08], 260] : ['3-ground', [map.lens[0] + map.R * 0.2, map.lens[1] + map.R * 0.62], 700],
+  ['3b-sky', [map.lens[0] + map.R * 0.35, map.lens[1] - map.R * 0.62], 700],
 ];
 for (const [name, [x, y], wait] of shots) {
   await page.mouse.click(x, y);
