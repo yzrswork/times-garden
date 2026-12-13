@@ -173,7 +173,8 @@ void main(){
   }
   // 2. 後ろの膜（翼、ひれ）: 暗く、透ける
   {
-    float a; vec3 c = wingColor(uBack, mix(uBack * 1.3, uRim, .12), uBack * 1.1, wB, dWb, aa, ow, a);
+    float a; vec3 c = wingColor(uBack, mix(uBack * 1.3, uRim, .2), uBack * 1.25, wB, dWb, aa, ow, a);
+    c += uRim * (1. - smoothstep(0., 3.4, -(dWb + ow))) * .18 * uFaceK;   // 8回目: 後ろの翼の縁をもう一段（背景に溶けて本数が数えられない）
     OVER(c, a)
   }
   // 3. 体（体の塊＋前の触手を、なめらかに溶け合わせた1つの形）
@@ -543,6 +544,8 @@ vec3 habitat(vec2 p, vec2 u){
     // v4 の陸: 主役の下は段差を小さく（尾が乗る面）。6回目（Muse）: 平らな明るい帯が水面や氷の棚に読めるので、
     // 窓の両端へ向けてブロックを段々に下げ（丘の頂に見せる）、上面にゆるい起伏を付ける
     float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * mix(.12, .05, vk) + vk * .13 * cx * cx;
+    // 8回目（Muse 15:36「主役の真下だけ水平な台座に見える」）: 上面を主役の前後でわずかに傾け、真下の面を水平にしない
+    top += vk * .035 * (cx - (uShadow.x - uLens.x) / uLens.z);
     float d = sdRoundBox(u - vec2(cx, top + .6), vec2(w, .6), .07);
     if (land){   // 上面に苔や草のこぶ（丸いでこぼこ）
       float bump = .5 + .5 * sin(u.x * 46. + fk * 2.1) * sin(u.x * 19. + fk);
@@ -574,6 +577,7 @@ vec3 habitat(vec2 p, vec2 u){
     // 接地影
     vec2 sd = (p - uShadow.xy) / uShadow.zw;
     g *= 1. - .55 * smoothstep(1., .1, length(sd));
+    if (land) g *= 1. - .3 * uFocusK * smoothstep(2.4, .6, length(sd * vec2(.8, 1.4)));   // 8回目: 主役の下に広く薄い影（明るい台座に見せない）
     g = mix(g, uInk, smoothstep(-px * 1.4, 0., dG));           // 輪郭
     col = mix(col, g, 1. - smoothstep(-px * .5, px * .5, dG - px * 1.2));
   }

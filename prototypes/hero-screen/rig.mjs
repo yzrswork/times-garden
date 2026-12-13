@@ -131,7 +131,8 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
       const np = front ? [s3[0] - s3[2] * 0.25 + j * s3[2] * 0.45, s3[1] - s3[3] * 0.8] : [s4[0] + s4[2] * 0.1 + j * s4[2] * 0.4, s4[1] - s4[3] * 0.8];
       const k = (front ? 1.2 : 1) * (1 - j * 0.12), dx = np[0] - m.pivot[0], dy = np[1] - m.pivot[1];
       m.pts = m.pts.map(([x, y]) => [np[0] + (x + dx - np[0]) * k, np[1] + (y + dy - np[1]) * k]); m.pivot = np;
-      m.lift = (front ? 1.25 : 0.95) - j * 0.45;
+      // 8回目（Muse 15:36「前の翼がほぼ垂直で、帆か背びれに見える」）: 前の翼を少し後ろへ倒す
+      m.lift = front ? 2.0 + j * 0.45 : 0.95 - j * 0.45;   // 2枚目は、どちらも1枚目より寝かせる
     });
     let ex0 = 1e9, ex1 = -1e9, ey0 = 1e9, ey1 = -1e9;
     ellipses.forEach(([x, y, rx, ry]) => { ex0 = Math.min(ex0, x - rx); ex1 = Math.max(ex1, x + rx); ey0 = Math.min(ey0, y - ry); ey1 = Math.max(ey1, y + ry); });
