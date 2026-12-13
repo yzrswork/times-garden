@@ -190,7 +190,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     // 顔の位置（窓の座標 u）。v4 は窓の中の光と陰りを顔に合わせて、視線を顔に集める
     const faceP = [focus[0] + (rig.face.cx - ctr.cx) * ppuA, focus[1] + (rig.face.cy - ctr.cy) * ppuA];
     // 画面の位置と設計図の位置の対応（触った場所の判定に使う）
-    map = { faceP, focus, ctr, ppuA, R, lens, coreR: rig.core.r * ppuA, coreP: [focus[0] + (rig.core.cx - ctr.cx) * ppuA, focus[1] + (rig.core.cy - ctr.cy) * ppuA] };
+    map = { faceP, focus, ctr, ppuA, R, lens, planet, coreR: rig.core.r * ppuA, coreP: [focus[0] + (rig.core.cx - ctr.cx) * ppuA, focus[1] + (rig.core.cy - ctr.cy) * ppuA] };
     set(gl, S, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]); set(gl, S, 'uFocusK', v4 ? 1 : 0); set(gl, S, 'uFire', scene.fire ? 1 + (react?.fire ?? 0) : 0); set(gl, S, 'uRipple', react?.ripple ?? [0, 0, 0, 0]);
     // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
     const bottom = focus[1] + (rig.box.y1 - ctr.cy) * ppuA;

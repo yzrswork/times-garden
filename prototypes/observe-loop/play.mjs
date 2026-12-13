@@ -24,6 +24,8 @@ const LIMB_JA = { wing: '翼', fin: 'ひれ', tentacle: '触手', leg: '脚' };
 const STAR_NOTE = { blue: 'この星の恒星は青白い。だから景色も体の色も寒色に寄る', yellow: 'この星の恒星は黄色い。景色は地球に近い色になる', red: 'この星の恒星は赤く暗い。目の大きい生き物が多くなりやすい' };
 const STAGE_JA = { trace: '火と道具の痕跡', village: '集落', town: '町', city: '都市', future: '未来都市' };
 
+// 数え方: 9つまでは「つ」、10からは数だけ（「14つ」としない）
+const tsu = n => n < 10 ? `${n}つ` : `${n}`;
 // 観察の行（データから決まる）。region: eye（目）/ body（体）/ around（まわり）
 function notesOf(ctx) {
   const { hero, world, civ, W, rig, scene } = ctx;
@@ -68,6 +70,27 @@ function notesOf(ctx) {
       : strandJa ? `ときどき${strandJa}をゆっくり伸ばして、また戻す` : 'ときどき息を吸うように、体を少しふくらませる',
       '野生の動物のふだんのふるまいは、手を出さずに長く見ていると見えてくる。グドールがチンパンジーの道具使いを記録したのも、ゴンベで見続けて数か月たった1960年の秋だった。', 'stretch');
     add('watch', 'watch-shift', 'ときどき体の向きを少し直す。じっとしているようで、休んではいない', '', 'shift');
+  }
+  // 星（9回目、Muse 15:52 の資料4「年代記: 出来事を拾って記録する」と、柱2「二つの視点」）: 右上の惑星に触れると、
+  //   この系統の歴史を神の視点で記録する。行は公開データ（号ごとの出来事、いま生きている系統の親子）から決まる
+  const mass = (ctx.snapshots ?? []).flatMap(s => s.events.filter(e => e.k === 'mass').map(e => ({ no: s.issueNo, lost: e.lost })));
+  const before = mass.filter(m => m.no <= hero.born).at(-1), after = mass.find(m => m.no > hero.born);
+  const pct = m => Math.round((m.lost ?? 0) * 100);
+  if (before && hero.born - before.no <= 30) add('planet', 'hist-radiation',
+    `#${before.no} の大量絶滅（系統の${pct(before)}%が消えた）の${hero.born - before.no}号あとに分かれた。空いた場所へ広がった系統のひとつ`,
+    '白亜紀末の大量絶滅のあと、有胎盤類（いまの哺乳類の大半）が急に種類を増やしたとする研究がある（O\'Leary ほか 2013。時期は論争中）。');
+  else if (before) add('planet', 'hist-after', `#${before.no} の大量絶滅（系統の${pct(before)}%が消えた）から${hero.born - before.no}号あとに分かれた。絶滅の前の世界を知らない系統`,
+    '地球の海の化石の記録では、大量絶滅が少なくとも5回見つかっている（Raup と Sepkoski 1982）。');
+  if (after) add('planet', 'hist-survivor', `この系統は、#${after.no} の大量絶滅（系統の${pct(after)}%が消えた）をくぐり抜けた`,
+    '地球の海の化石の記録では、大量絶滅が少なくとも5回見つかっている（Raup と Sepkoski 1982）。');
+  const live = W.species ?? [], me = live.find(s => s.id === hero.id);
+  if (me) {   // ?subject で別の惑星の系統を借りたときは、この惑星の親子と比べない
+    const sib = live.filter(s => s.parent === hero.parent && s.id !== hero.id).length, kids = live.filter(s => s.parent === hero.id).length;
+    const parentAlive = live.some(s => s.id === hero.parent);
+    add('planet', 'hist-kin', `親の系統 ${hero.parent} は${parentAlive ? 'いまも生きている' : 'もういない'}。同じ親から分かれた系統は、${sib ? `ほかに${tsu(sib)}生きている` : 'ほかに生き残っていない'}`
+      + (kids ? `。この系統から分かれた子の系統が${tsu(kids)}ある` : ''));
+    const rank = [...live].sort((a, b) => b.pop - a.pop || a.id - b.id).findIndex(s => s.id === hero.id) + 1;
+    add('planet', 'hist-rank', `いまこの星に生きている${live.length}の系統のうち、数の多さで${rank}番目`);
   }
   // まだ見えない行: 何が起きると見えるかだけを書く（予告であって、報酬ではない）
   const locked = [];
@@ -192,6 +215,8 @@ async function main() {
     if (!m) return { region: 'around', dir: [0, 0] };
     const fx = x - m.faceP[0], fy = y - m.faceP[1];
     const dir = [Math.max(-1, Math.min(1, fx / 90)), Math.max(-1, Math.min(1, fy / 90))];
+    // 星: 窓の外で、右上の惑星の円の中。主役はそちらを見上げる
+    if (m.planet && Math.hypot(x - m.lens[0], y - m.lens[1]) > m.R && Math.hypot(x - m.planet[0], y - m.planet[1]) < m.planet[2]) return { region: 'planet', dir, spot: 'any', u: null };
     const eyeR = Math.max(34, m.R * 0.2);
     // 目: 触れた点の、目の中での向き（瞳を大きく寄せる。触れた点はほぼ目の上なので、顔からの向きでは小さすぎた）
     const ed = (v) => Math.max(-1.5, Math.min(1.5, v / (eyeR * 0.5)));
@@ -207,7 +232,7 @@ async function main() {
     return { region: 'around', dir, spot, u };
   }
 
-  const REG_JA = { eye: '目', body: '体', around: 'まわり', watch: 'しぐさ' };
+  const REG_JA = { eye: '目', body: '体', around: 'まわり', watch: 'しぐさ', planet: '星' };
   const SPOT_JA = { sky: '空', ground: '地面', fire: '崖の火' };
   function record(region, spot = 'any') {
     // まわりは、触れた場所（空、地面、崖の火）の行を先に。無ければ、どこでもよい行
@@ -241,10 +266,10 @@ async function main() {
       const where = region === 'around' && SPOT_JA[spot] ? SPOT_JA[spot] : REG_JA[region];
       // 次に触れる場所の手がかり: まだ行の残っている場所を1つだけ挙げる
       const nx = left.find(n => n.spot !== 'repeat') ?? left[0];
-      const hint = !nx ? '' : nx.spot === 'repeat' ? '体に続けて何度も触れる' : nx.region === 'watch' ? '触れずにしばらく見ている' : nx.region === 'around' && SPOT_JA[nx.spot] ? SPOT_JA[nx.spot] : REG_JA[nx.region];
+      const hint = !nx ? '' : nx.spot === 'repeat' ? '体に続けて何度も触れる' : nx.region === 'watch' ? '触れずにしばらく見ている' : nx.region === 'planet' ? '右上の星' : nx.region === 'around' && SPOT_JA[nx.spot] ? SPOT_JA[nx.spot] : REG_JA[nx.region];
       k.append(`観察ノート・${where}`);
       p.textContent = left.length
-        ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${left.length}つある（たとえば${hint}）`
+        ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${tsu(left.length)}ある（たとえば${hint}）`
         : 'いま見えることは、すべて記録した。号が進むと、また新しいことが見えてくる';
     }
     if (!n || shown() < total) toast.classList.remove('long');
@@ -272,6 +297,8 @@ async function main() {
     if (t - lastRecT >= 1.5) { lastRecT = t; if (e.now) record(region, spot); else setTimeout(() => record(region, spot), (tap.lag + 0.3) * 1000); }
   }
   lens.addEventListener('pointerdown', onTap);
+  // 窓の外は、惑星に触れたときだけ受ける（UI の層は触れた点を下の canvas へ通す）
+  $('#gl').addEventListener('pointerdown', e => { if (regionAt(e.clientX, e.clientY).region === 'planet') onTap(e); });
 
   function fillSheet() {
     const ol = sheet.querySelector('ol'); ol.textContent = '';
@@ -283,7 +310,7 @@ async function main() {
       li.append(Object.assign(document.createElement('span'), { className: 'r', textContent: tag }));
       const body = document.createElement('span'); fill(body); li.append(body); ol.append(li);
     };
-    for (const reg of ['eye', 'body', 'around', 'watch']) {
+    for (const reg of ['eye', 'body', 'around', 'watch', 'planet']) {
       const all = notes.filter(n => n.region === reg);
       if (!all.length) continue;
       for (const n of all.filter(n => st.seen.has(n.key))) row(REG_JA[reg], '', body => {
@@ -294,8 +321,9 @@ async function main() {
       if (rest.length) {
         const spots = [...new Set(rest.map(n => SPOT_JA[n.spot]).filter(Boolean))];
         const again = rest.some(n => n.spot === 'repeat') ? '。何度も触れて分かることもある' : '';
-        row(REG_JA[reg], 'locked', body => { body.textContent = reg === 'watch' ? `あと${rest.length}つ（触れずに、しばらく見ていると分かる）`
-          : `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
+        row(REG_JA[reg], 'locked', body => { body.textContent = reg === 'watch' ? `あと${tsu(rest.length)}（触れずに、しばらく見ていると分かる）`
+          : reg === 'planet' ? `あと${tsu(rest.length)}（右上の星に触れると、この系統の歴史が分かる）`
+          : `あと${tsu(rest.length)}（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
       }
     }
     if (shown() === total) row(issueNo != null ? `#${issueNo}` : '', 'closed', body => { body.textContent = 'この号で見えることを、すべて記録した。次に何かが見えるのは、号が進んだとき'; });
