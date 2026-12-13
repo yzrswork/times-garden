@@ -88,7 +88,30 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
 //     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ）, limbs: rig.mjs の pose の act（羽ばたき、触手を縮める、伸ばす）,
 //     pupil: 瞳の大きさ（1 がいつも）, ripple: [x, y, 秒, 強さ] 窓の座標の波紋 }
   let map = null;
+  // 7回目: 触れていない間のしぐさ（v4。Muse 15:20「毎回同じ手応えから外れる」）。系統ごとに決まった間隔（8〜12秒）で、
+  //   よそ見（崖の火があればそちら、無ければ上か横）、伸び（翼を広げる、触手を伸ばす）、体勢の小さな直し、のどれか1つを約2秒。
+  //   時刻と系統の番号だけで決まる（乱数なし）
+  const h01 = n => { let x = (n >>> 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+  function idleAct(t) {
+    if (!v4 || t < 4) return null;
+    const P = 8 + 4 * h01(rig.id * 13 + 7), k = Math.floor((t - 4) / P);
+    const dt = t - (4 + k * P + h01(rig.id * 31 + k) * (P - 2.5));
+    if (dt < 0 || dt > 2) return null;
+    const env = Math.sin(dt / 2 * Math.PI), kind = Math.floor(h01(rig.id * 97 + k * 7) * 3);
+    const idle = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
+    if (kind === 0) {
+      const m = Math.min(1, dt / 0.15) * (1 - Math.max(0, Math.min(1, (dt - 1.5) / 0.4)));
+      const tgt = scene.fire && scene.hab > 1.5 ? [-1.4, 0.2] : h01(rig.id + k) < 0.5 ? [0.3, -1.3] : [1.3 * (h01(k * 3 + 1) < 0.5 ? -1 : 1), 0];
+      return { look: [idle[0] + (tgt[0] - idle[0]) * m, idle[1] + (tgt[1] - idle[1]) * m], pupil: 1 + 0.12 * env };
+    }
+    if (kind === 1) {
+      const limbs = rig.limb === 'wing' ? { flap: env * 0.8, ft: dt } : rig.strands.length ? { curl: -0.45 * env, ft: dt } : null;
+      return { limbs, pop: 0.025 * env };
+    }
+    return { shift: [(h01(rig.id * 5 + k) < 0.5 ? -1 : 1) * 6 * env, 2 * env], pop: 0.012 * env };
+  }
   function frame(t, lensOpen = 1, react = null) {
+    if (!react) react = idleAct(t);
     const { view, lens, planet, star } = layout;
     const k = dpr * scale;
     const R = lens[2];
