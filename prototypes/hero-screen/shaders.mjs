@@ -283,6 +283,7 @@ uniform vec3 uBg0, uBg1, uGlow, uAccent, uOcean, uShallow, uLand, uLand2, uWater
 uniform sampler2D uCreature;
 uniform vec4 uCreRect;       // 生き物テクスチャの画面上の矩形（CSS px）
 uniform vec4 uShadow;        // 接地影（cx, cy, rx, ry）
+uniform float uGroundY;      // 9回目: 陸の地面の基準の高さ（窓の座標）。-9 ならいつもの高さ。背骨で動く系統は腹の下端に合わせる
 uniform vec2 uFace;          // 顔の位置（窓の座標 u）
 uniform float uFocusK;       // 1: 4回目の画面（窓の中の光と陰りを顔に合わせる、陸の層、手前の影）
 uniform vec4 uRipple;        // 試作11: 触れた点の波紋（窓の座標 x, y、触れてからの秒、強さ）。強さ 0 なら描かない
@@ -502,7 +503,7 @@ vec3 habitat(vec2 p, vec2 u){
   vec2 lightC = mix(vec2(0., -.1), uFace + vec2(0., .04), uFocusK);
   col += uGlow * (.13 + .07 * uFocusK * (land ? -.9 : 1.)) * exp(-length((u - lightC) * vec2(1., 1.3)) * (2.6 + uFocusK * .6));
   // 遠景の丸い岩（霞む）。陸では丘を3枚重ね、遠いほど空の色に溶かす（空気遠近）
-  float ground = land ? mix(.5, .3, uFocusK) : .56;   // 5回目: 陸は地面を上げて、主役の尾を地面に近づける
+  float ground = land ? (uGroundY > -5. ? uGroundY : mix(.5, .3, uFocusK)) : .56;   // 5回目: 陸は地面を上げて、主役の尾を地面に近づける
   if (land && uFocusK < .5){
     for (int k = 0; k < 3; k++){
       float fk = float(k);

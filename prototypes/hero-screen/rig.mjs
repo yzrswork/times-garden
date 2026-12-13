@@ -108,6 +108,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     ? Array.from({ length: 9 }, (_, i) => [C0 + wob(plan.id, i) * plan.w * 0.58, C0 + wob(plan.id, i + 20) * plan.h * 0.58, 1.8 + Math.abs(wob(plan.id, i + 40)) * 2.6])
     : [];
 
+  let spine = false;   // 9回目: 体節型の4回目以降の姿勢は、pose で背骨の鎖として動かす
   // 5回目（faceFirst、Muse のレビュー 2026-12-13 14:48）: 体節型の姿勢。水平に浮いた長い胴が芋虫に見えるため、
   // 頭の直後をくびれさせ、胴を少し詰め、翼を背中より上へ開き、頭側を上げて全体を約12度傾ける（尾が地面に近づく）。
   // どれも見せ方の調整で、節の数、目の数と種類、翼の本数は設計図のまま
@@ -133,6 +134,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
       m.pts = m.pts.map(([x, y]) => [np[0] + (x + dx - np[0]) * k, np[1] + (y + dy - np[1]) * k]); m.pivot = np;
       // 8回目（Muse 15:36「前の翼がほぼ垂直で、帆か背びれに見える」）: 前の翼を少し後ろへ倒す
       m.lift = front ? 2.0 + j * 0.45 : 0.95 - j * 0.45;   // 2枚目は、どちらも1枚目より寝かせる
+      m.anchor = front ? 2 : 3;   // 9回目: 背骨の鎖で動くとき、どの節について行くか
     });
     let ex0 = 1e9, ex1 = -1e9, ey0 = 1e9, ey1 = -1e9;
     ellipses.forEach(([x, y, rx, ry]) => { ex0 = Math.min(ex0, x - rx); ex1 = Math.max(ex1, x + rx); ey0 = Math.min(ey0, y - ry); ey1 = Math.max(ey1, y + ry); });
@@ -148,6 +150,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
       m.pts = m.pts.map(([x, y]) => { const dx = x - m.pivot[0], dy = y - m.pivot[1]; return T(m.pivot[0] + dx * cu - dy * su, m.pivot[1] + dx * su + dy * cu); });
       m.pivot = T(m.pivot[0], m.pivot[1]);
     });
+    spine = true;
   }
 
   // 外接の箱（揺れの余白を足す）。画面ではこの箱の中心を観測窓の中心に置く
@@ -180,7 +183,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     box: { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 },
     core: { cx: (c0 + c1) / 2, cy: (d0 + d1) / 2, r: Math.max(c1 - c0, d1 - d0) / 2 },
     face,
-    ellipses, polys, membranes, strands, eyes, spots,
+    ellipses, polys, membranes, strands, eyes, spots, spine,
     limb: look.limb || 'none',
     pattern: PATTERN[look.pattern] ?? 0,
     cover: COVER[look.cover] ?? 0,
@@ -200,12 +203,49 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
 export const TEX_W = 128, TEX_H = 8;
 // act（試作11 の反応。無ければいつもの姿）: { flap: 0〜1 羽ばたきの強さ, ft: 触れてからの秒, curl: 0〜1 触手を縮める,
 //   reach: [x, y] 触手の先を寄せる向きと量（設計図の単位） }
+// 9回目（Muse 15:52 の資料「背骨の鎖で、体節型に重さと接地を」。argonautcode/animal-proc-anim の距離の制約の考え方）:
+//   頭が先にゆっくり動き（持ち上げ、前後）、後ろの節は時間を遅らせて同じ動きを追う。節と節の間の長さは保ち（距離の制約）、
+//   曲がりすぎない（角度の制約）。胴は重さで下へ引かれ、地面（静止の姿勢でいちばん低い腹の下端）より下へは沈まない。
+//   地面に着いた節は少しつぶれる。体全体の上下の揺れ（bob）はやめる（腹まで浮き沈みして「浮いている」に見えた）。
+//   状態を持たず、時刻だけの関数（同じ時刻なら同じ絵）。返り値: 各節の位置と、静止の姿勢からのずれ、接地の深さ
+function spinePose(rig, t) {
+  const E = rig.ellipses, n = E.length;
+  const G = Math.max(...E.map(e => e[1] + e[3]));
+  const hd = E[0][3];
+  const D = tt => [hd * (0.1 * Math.sin(tt * 0.47) + 0.045 * Math.sin(tt * 1.13 + 1)),
+    hd * (-0.17 * (0.5 + 0.5 * Math.sin(tt * 0.61)) + 0.04 * Math.sin(tt * 1.7))];
+  const P = [], dl = [], press = [];
+  for (let i = 0; i < n; i++) {
+    const f = i === 0 ? 1 : i === 1 ? 0.85 : Math.max(0.3, 0.6 - (i - 2) * 0.12) + (i === n - 1 ? 0.25 : 0);
+    const d = D(t - i * 0.32);
+    let x = E[i][0] + d[0] * f, y = E[i][1] + d[1] * f;
+    if (i >= 2) y += hd * 0.09;                                    // 重さ: 胴は地面へ引かれる
+    if (i === n - 1 && n > 3) y -= hd * 0.05 * (0.5 + 0.5 * Math.sin(t * 0.9 - 2));   // 尾の先はときどき少し持ち上がる
+    if (i > 0) {                                                   // 距離の制約と角度の制約（前の節から）
+      const [px, py] = P[i - 1], L = Math.hypot(E[i][0] - E[i - 1][0], E[i][1] - E[i - 1][1]);
+      const a0 = Math.atan2(E[i][1] - E[i - 1][1], E[i][0] - E[i - 1][0]);
+      let a = Math.atan2(y - py, x - px), da = a - a0;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      a = a0 + Math.max(-0.35, Math.min(0.35, da));
+      x = px + Math.cos(a) * L; y = py + Math.sin(a) * L;
+    }
+    const pen = Math.max(0, y + E[i][3] - G);                      // 地面より下へは沈まない。押しつけた分だけつぶれる
+    y -= pen; press.push(Math.min(1, pen / (hd * 0.08)));
+    P.push([x, y]); dl.push([x - E[i][0], y - E[i][1]]);
+  }
+  return { P, dl, press };
+}
+// 静止の姿勢で、点 (x, y) にいちばん近い節の番号
+const nearestSeg = (E, x, y) => { let b = 0, bd = 1e9; E.forEach((e, i) => { const d = Math.hypot((x - e[0]) / e[2], (y - e[1]) / e[3]); if (d < bd) { bd = d; b = i; } }); return b; };
+
 export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0, act = null) {
   out.fill(0);
   const { cx, cy } = rig.box;
-  const bob = Math.sin(t * 0.9) * 1.1, tilt = Math.sin(t * 0.6) * 0.035;
+  const sp = rig.spine ? spinePose(rig, t) : null;
+  const bob = sp ? 0 : Math.sin(t * 0.9) * 1.1, tilt = sp ? 0 : Math.sin(t * 0.6) * 0.035;
   const ct = Math.cos(tilt), st = Math.sin(tilt);
   const X = (x, y) => [cx + (x - cx) * ct - (y - cy) * st, cy + (x - cx) * st + (y - cy) * ct + bob];
+  const dOf = i => sp ? sp.dl[i] : [0, 0];
   const put = (row, i, a, b, c2, d) => { const k = (row * TEX_W + i) * 4; out[k] = a; out[k + 1] = b; out[k + 2] = c2; out[k + 3] = d; };
 
   // 行0: 多角形の点（1テクセルに2点）、行1: 多角形の範囲、行2: 楕円、行3: 紐の点、行4: 目、行5: 斑点
@@ -217,10 +257,12 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
     // 放射腕の腕はゆっくり波打つ（中心のまわりに少し回し、伸び縮みする）
     const wave = p.arm >= 0 ? Math.sin(t * 1.1 + p.arm * 0.9) : 0;
     const a = wave * 0.05, k = 1 + wave * 0.035;
+    // 9回目: 背骨で動く系統では、多角形は重心にいちばん近い節について行く
+    const po = sp ? dOf(nearestSeg(rig.ellipses, p.pts.reduce((s2, q) => s2 + q[0], 0) / p.pts.length, p.pts.reduce((s2, q) => s2 + q[1], 0) / p.pts.length)) : [0, 0];
     for (const [x, y] of p.pts) {
       let dx = x - C0, dy = y - C0;
       if (p.arm >= 0) { const r = Math.hypot(dx, dy), g = Math.atan2(dy, dx) + a * Math.min(1, r / 30); dx = Math.cos(g) * r * k; dy = Math.sin(g) * r * k; }
-      pts.push(X(C0 + dx, C0 + dy));
+      pts.push(X(C0 + dx + po[0], C0 + dy + po[1]));
     }
     ranges.push([s, p.pts.length, p.group]);
   });
@@ -229,9 +271,10 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
     const flap = (rig.limb === 'wing' ? Math.sin(t * 2.4 + i * 0.5) * 0.32 : Math.sin(t * 1.5 + i) * 0.14)
       + (act?.flap ? act.flap * Math.sin(act.ft * 17) * 0.55 : 0);   // 試作11: 驚いて速く羽ばたく
     const a = flap * m.side, ca = Math.cos(a), sa = Math.sin(a);
+    const [ox, oy] = dOf(m.anchor ?? 0);                         // 9回目: 翼は付け根の節について行く
     for (const [x, y] of m.pts) {
       const dx = x - m.pivot[0], dy = y - m.pivot[1];
-      pts.push(X(m.pivot[0] + dx * ca - dy * sa, m.pivot[1] + dx * sa + dy * ca));
+      pts.push(X(m.pivot[0] + ox + dx * ca - dy * sa, m.pivot[1] + oy + dx * sa + dy * ca));
     }
     ranges.push([s, m.pts.length, m.group]);
   });
@@ -241,7 +284,10 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
   }
   ranges.forEach((r, i) => put(1, i, r[0], r[1], r[2], 0));
 
-  rig.ellipses.forEach(([x, y, rx, ry], i) => { const [px, py] = X(x, y); put(2, i, px, py, rx * (2 - breathe), ry * breathe); });
+  rig.ellipses.forEach(([x, y, rx, ry], i) => {
+    const q = sp ? sp.press[i] : 0, [px, py] = X(x + dOf(i)[0], y + dOf(i)[1] + ry * 0.05 * q);   // 接地でつぶれた分、中心も下げて下端を地面に保つ
+    put(2, i, px, py, rx * (2 - breathe) * (1 + 0.05 * q), ry * breathe * (1 - 0.05 * q));
+  });
 
   let k = 0;
   rig.strands.forEach((s, si) => {
@@ -249,6 +295,7 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
     const phase = si * 1.3 + (s.back ? Math.PI : 0); // 前後で交互に振る
     const curl = 1 - 0.24 * (act?.curl ?? 0);          // 試作11: 触れると触手を根元へ縮める
     const [bx, by] = s.pts[0];
+    const so = sp ? dOf(nearestSeg(rig.ellipses, bx, by)) : [0, 0];   // 9回目: 背骨で動く系統では、根元の節について行く
     // 試作11 の8回目（Muse 15:36「触手を一斉に伸ばすより、触れた側の触手だけが波打ち、先が持ち上がるほうが読める」）:
     //   触手の向き（根元から先）が触れた方向に近いほど大きく寄せて波打たせ、反対側の触手はほとんど動かさない
     const R = act?.reach;
@@ -271,15 +318,15 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
       }
       const u = j / Math.max(1, n - 1), rk = R ? Math.pow(u, 1.3) * rw : 0;   // 先ほど大きく寄せる
       const wv = R ? Math.sin(j * 0.9 - (act.ft ?? 0) * 9) * Math.min(4, rl * 0.45) * rw * u : 0;   // 寄せた触手は波打つ
-      const [px, py] = X(bx + (x - bx) * curl + (R?.[0] ?? 0) * rk + nx * wv, by + (y - by) * curl + (R?.[1] ?? 0) * rk + ny * wv);
+      const [px, py] = X(bx + so[0] + (x - bx) * curl + (R?.[0] ?? 0) * rk + nx * wv, by + so[1] + (y - by) * curl + (R?.[1] ?? 0) * rk + ny * wv);
       // 試作09: 触手は線ではなく塗る帯にする。4回目: 先の細いところにも最低の太さ（minR、Muse の意見）
       const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35);
       put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);
     }
   });
 
-  rig.eyes.forEach(([x, y, r, kind], i) => { const [px, py] = X(x, y); put(4, i, px, py, r, kind); });
-  rig.spots.forEach(([x, y, r], i) => { const [px, py] = X(x, y); put(5, i, px, py, r, 0); });
+  rig.eyes.forEach(([x, y, r, kind], i) => { const [px, py] = X(x + dOf(0)[0], y + dOf(0)[1]); put(4, i, px, py, r, kind); });
+  rig.spots.forEach(([x, y, r], i) => { const d = sp ? dOf(nearestSeg(rig.ellipses, x, y)) : [0, 0]; const [px, py] = X(x + d[0], y + d[1]); put(5, i, px, py, r, 0); });
 
   return { data: out, nPoly: ranges.length, nEll: rig.ellipses.length, nStr: k, nEye: rig.eyes.length, nSpot: rig.spots.length, bob };
 }

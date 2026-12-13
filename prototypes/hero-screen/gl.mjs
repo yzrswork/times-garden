@@ -194,7 +194,13 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     set(gl, S, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]); set(gl, S, 'uFocusK', v4 ? 1 : 0); set(gl, S, 'uFire', scene.fire ? 1 + (react?.fire ?? 0) : 0); set(gl, S, 'uRipple', react?.ripple ?? [0, 0, 0, 0]);
     // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
     const bottom = focus[1] + (rig.box.y1 - ctr.cy) * ppuA;
-    const groundY = lens[1] + R * (scene.hab > 1.5 ? (v4 ? 0.39 : 0.62) : 0.68);
+    // 9回目: 背骨で動く系統（体節型）は、地面の上面を静止の姿勢の腹の下端に合わせる（腹が地面に着き、すき間に浮いて見えない）。
+    //   地面の上面は基準より下がり（ブロックの高さとばらつき）、描いた腹は輪郭のぶん設計図より少し上に出る。
+    //   2820 の画面のピクセルで測ると、基準を腹の下端から 0.13R 上に置くと、腹の下端が草の上面に少し沈む
+    const belly = rig.spine ? focus[1] + (Math.max(...rig.ellipses.map(e => e[1] + e[3])) - ctr.cy) * ppuA : null;
+    const gBase = landSit && belly != null ? Math.max(0.2, Math.min(0.5, (belly - lens[1]) / R - 0.13)) : -9;
+    set(gl, S, 'uGroundY', gBase); map.gBase = gBase; map.belly = belly;
+    const groundY = gBase > -5 ? lens[1] + R * (gBase + 0.11) : lens[1] + R * (scene.hab > 1.5 ? (v4 ? 0.39 : 0.62) : 0.68);
     const lift = Math.max(0, groundY - bottom - ps.bob * ppuA);
     // v4: 体の塊の長さの約65%の楕円（Muse）。浮くほど広く薄く
     const spread = v4 ? rig.core.r * 2 * 0.33 * ppuA * (1 + Math.min(0.6, lift / R))

@@ -172,10 +172,11 @@ async function main() {
     const env = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.3) * Math.PI) * w;
     const limbs = wing ? (env ? { flap: env * 0.7, ft: Math.max(0, db) } : null)
       : ctx.rig.strands.length ? { reach: [toward[0] * 9 * env, toward[1] * 9 * env], ft: Math.max(0, db) } : null;
+    const gTop = r.map?.gBase > -5 ? r.map.gBase + 0.1 : 0.41;   // 地面の上面（背骨で動く系統は腹の下端に合わせて上がっている）
     // 海では、触れた点から水の波紋が広がる（Muse 15:20 の提案）。陸の地面では、触れた所の土ぼこりが平たい輪になって広がる
     //   （Muse 15:36「触れた点の UI の波紋は押した場所の印に見える。環境側の変化に置き換える」）
     const ripple = !tap.u ? null : hero.place !== '陸' ? [tap.u[0], tap.u[1], dt, 1]
-      : tap.spot === 'ground' ? [tap.u[0], Math.min(0.46, Math.max(tap.u[1], 0.41)), dt, 2] : null;   // 土ぼこりは地面の上面に立てる
+      : tap.spot === 'ground' ? [tap.u[0], Math.min(gTop + 0.05, Math.max(tap.u[1], gTop)), dt, 2] : null;   // 土ぼこりは地面の上面に立てる
     return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire, limbs,
       pupil: 1 + 0.15 * env, ripple };   // 気になるものを見るときは、瞳が少し開く
   }
