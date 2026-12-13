@@ -92,16 +92,29 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
   //   よそ見（崖の火があればそちら、無ければ上か横）、伸び（翼を広げる、触手を伸ばす）、体勢の小さな直し、のどれか1つを約2秒。
   //   時刻と系統の番号だけで決まる（乱数なし）
   const h01 = n => { let x = (n >>> 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
-  function idleAct(t) {
+  // いま起きているしぐさ: { k 何回目, dt 始まってからの秒, kind 0 よそ見 1 伸び 2 体勢の直し, glance よそ見の先 } か null。
+  //   観察ノート（試作11）が「触れずに見ていた」記録に使う
+  function idleEvent(t) {
     if (!v4 || t < 4) return null;
     const P = 8 + 4 * h01(rig.id * 13 + 7), k = Math.floor((t - 4) / P);
     const dt = t - (4 + k * P + h01(rig.id * 31 + k) * (P - 2.5));
     if (dt < 0 || dt > 2) return null;
-    const env = Math.sin(dt / 2 * Math.PI), kind = Math.floor(h01(rig.id * 97 + k * 7) * 3);
+    // 最初の3回は3種類を1回ずつ（順番は系統で決まる）。そのあとは系統と回数で決まる散らし。
+    //   完全に散らすと、3種類そろうまでに系統によっては3分以上かかった（中央49秒）
+    const r0 = Math.floor(h01(rig.id * 97) * 3), dir = h01(rig.id * 89) < 0.5 ? 1 : 2;
+    let kind = k < 3 ? (r0 + k * dir) % 3 : Math.floor(h01(rig.id * 97 + k * 7) * 3);
+    if (kind === 0 && !rig.eyes.length) kind = 2;   // 目のない型はよそ見が見えないので、体勢の直しにする
+    const glance = kind ? null : scene.fire && scene.hab > 1.5 ? 'fire' : h01(rig.id + k) < 0.5 ? 'up' : 'side';
+    return { k, dt, kind, glance };
+  }
+  function idleAct(t) {
+    const ev = idleEvent(t);
+    if (!ev) return null;
+    const { k, dt, kind } = ev, env = Math.sin(dt / 2 * Math.PI);
     const idle = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
     if (kind === 0) {
       const m = Math.min(1, dt / 0.15) * (1 - Math.max(0, Math.min(1, (dt - 1.5) / 0.4)));
-      const tgt = scene.fire && scene.hab > 1.5 ? [-1.4, 0.2] : h01(rig.id + k) < 0.5 ? [0.3, -1.3] : [1.3 * (h01(k * 3 + 1) < 0.5 ? -1 : 1), 0];
+      const tgt = ev.glance === 'fire' ? [-1.4, 0.2] : ev.glance === 'up' ? [0.3, -1.3] : [1.3 * (h01(k * 3 + 1) < 0.5 ? -1 : 1), 0];
       return { look: [idle[0] + (tgt[0] - idle[0]) * m, idle[1] + (tgt[1] - idle[1]) * m], pupil: 1 + 0.12 * env };
     }
     if (kind === 1) {
@@ -227,5 +240,5 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     }
   }
 
-  return { resize, frame, adapt, get scale() { return scale; }, get map() { return map; }, gl };
+  return { resize, frame, adapt, idleAt: idleEvent, get scale() { return scale; }, get map() { return map; }, gl };
 }

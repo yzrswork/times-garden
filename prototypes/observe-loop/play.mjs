@@ -26,7 +26,7 @@ const STAGE_JA = { trace: '火と道具の痕跡', village: '集落', town: '町
 
 // 観察の行（データから決まる）。region: eye（目）/ body（体）/ around（まわり）
 function notesOf(ctx) {
-  const { hero, world, civ, W } = ctx;
+  const { hero, world, civ, W, rig, scene } = ctx;
   const L = hero.look ?? {};
   const out = [];
   // spot: まわりの中の、触れる場所（sky 空、ground 地面、fire 崖の火、any どこでも）
@@ -55,6 +55,19 @@ function notesOf(ctx) {
   if (civ) {
     add('around', 'civ', `崖のくぼみに火がある。#${civ.from ?? civ.stageFrom} から、この系統には${STAGE_JA[civ.stage] ?? civ.stage}がある`,
       'ヒトの祖先が火を使った跡は、およそ100万年前の洞窟の地層から見つかっている（Wonderwerk 洞窟、Berna ほか 2012）。日常的に使い始めた時期は論争中。', civ.stage === 'trace' ? 'fire' : 'any');
+  }
+  // しぐさ（5回目、Muse 15:20「触らないと出ない具体が増えるほど、観察する理由になる」の裏返し）:
+  //   触れずに見ていたときだけ記録される行。主役が触れられていない間に見せるしぐさ（試作10 の idleEvent）と1対1。
+  //   spot はしぐさの種類（glance よそ見、stretch 伸び、shift 体勢の直し）
+  if (ctx.mode === 'v4') {
+    if (rig.eyes.length) add('watch', 'watch-glance', scene.fire && scene.hab > 1.5
+      ? 'ときどき崖の火のほうへ目をやる。そこに火があることを知っている'
+      : 'ときどき空や横へ目をやる。まわりの気配を確かめているよう', '', 'glance');
+    const strandJa = L.limb && L.limb !== 'wing' && LIMB_JA[L.limb] && rig.strands.length ? LIMB_JA[L.limb] : null;
+    add('watch', 'watch-stretch', L.limb === 'wing' && rig.membranes.length ? 'ときどき翼を大きく広げて、伸びをする'
+      : strandJa ? `ときどき${strandJa}をゆっくり伸ばして、また戻す` : 'ときどき息を吸うように、体を少しふくらませる',
+      '野生の動物のふだんのふるまいは、手を出さずに長く見ていると見えてくる。グドールがチンパンジーの道具使いを記録したのも、ゴンベで見続けて数か月たった1960年の秋だった。', 'stretch');
+    add('watch', 'watch-shift', 'ときどき体の向きを少し直す。じっとしているようで、休んではいない', '', 'shift');
   }
   // まだ見えない行: 何が起きると見えるかだけを書く（予告であって、報酬ではない）
   const locked = [];
@@ -178,7 +191,7 @@ async function main() {
     return { region: 'around', dir, spot, u };
   }
 
-  const REG_JA = { eye: '目', body: '体', around: 'まわり' };
+  const REG_JA = { eye: '目', body: '体', around: 'まわり', watch: 'しぐさ' };
   const SPOT_JA = { sky: '空', ground: '地面', fire: '崖の火' };
   function record(region, spot = 'any') {
     // まわりは、触れた場所（空、地面、崖の火）の行を先に。無ければ、どこでもよい行
@@ -186,13 +199,15 @@ async function main() {
     const open = x => x.region === region && !st.seen.has(x.key) && (x.spot !== 'repeat' || (region === 'body' && habitN >= 4));
     const n = region === 'around'
       ? notes.find(x => open(x) && x.spot === spot) ?? notes.find(x => open(x) && x.spot === 'any')
+      : region === 'watch' ? notes.find(x => open(x) && x.spot === spot)
       : notes.find(x => open(x) && x.spot === 'repeat') ?? notes.find(open);
+    if (region === 'watch' && !n) return;   // しぐさは、新しく分かったときだけ札を出す（見ているだけの人をせかさない）
     const k = toast.querySelector('.k'), p = toast.querySelector('p');
     k.textContent = ''; p.textContent = '';
     if (n) {
       st.seen.add(n.key); st.save(st.seen);
       k.append(Object.assign(document.createElement('span'), { className: 'new', textContent: '記録' }),
-        Object.assign(document.createElement('b'), { textContent: `${shown()}/${total}` }), `観察ノート・${REG_JA[region]}`);
+        Object.assign(document.createElement('b'), { textContent: `${shown()}/${total}` }), `観察ノート・${region === 'watch' ? '触れずに見ていた' : REG_JA[region]}`);
       p.textContent = n.text;
       if (n.earth) p.append(Object.assign(document.createElement('span'), { className: 'earth', textContent: '地球では: ' + n.earth }));
       count.textContent = `${shown()}/${total}`;
@@ -202,7 +217,7 @@ async function main() {
       const where = region === 'around' && SPOT_JA[spot] ? SPOT_JA[spot] : REG_JA[region];
       // 次に触れる場所の手がかり: まだ行の残っている場所を1つだけ挙げる
       const nx = left.find(n => n.spot !== 'repeat') ?? left[0];
-      const hint = !nx ? '' : nx.spot === 'repeat' ? '体に続けて何度も触れる' : nx.region === 'around' && SPOT_JA[nx.spot] ? SPOT_JA[nx.spot] : REG_JA[nx.region];
+      const hint = !nx ? '' : nx.spot === 'repeat' ? '体に続けて何度も触れる' : nx.region === 'watch' ? '触れずにしばらく見ている' : nx.region === 'around' && SPOT_JA[nx.spot] ? SPOT_JA[nx.spot] : REG_JA[nx.region];
       k.append(`観察ノート・${where}`);
       p.textContent = left.length
         ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${left.length}つある（たとえば${hint}）`
@@ -245,7 +260,7 @@ async function main() {
       li.append(Object.assign(document.createElement('span'), { className: 'r', textContent: tag }));
       const body = document.createElement('span'); fill(body); li.append(body); ol.append(li);
     };
-    for (const reg of ['eye', 'body', 'around']) {
+    for (const reg of ['eye', 'body', 'around', 'watch']) {
       const all = notes.filter(n => n.region === reg);
       if (!all.length) continue;
       for (const n of all.filter(n => st.seen.has(n.key))) row(REG_JA[reg], '', body => {
@@ -256,7 +271,8 @@ async function main() {
       if (rest.length) {
         const spots = [...new Set(rest.map(n => SPOT_JA[n.spot]).filter(Boolean))];
         const again = rest.some(n => n.spot === 'repeat') ? '。何度も触れて分かることもある' : '';
-        row(REG_JA[reg], 'locked', body => { body.textContent = `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
+        row(REG_JA[reg], 'locked', body => { body.textContent = reg === 'watch' ? `あと${rest.length}つ（触れずに、しばらく見ていると分かる）`
+          : `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
       }
     }
     for (const n of locked) row('予告', 'locked future', body => { body.textContent = `${n.text}（${n.when}）`; });
@@ -278,12 +294,27 @@ async function main() {
   }
   if (q.has('notes')) { fillSheet(); sheet.classList.add('open'); }
 
+  // 見守り: しぐさが終わったとき、そのしぐさの間ずっと触れていなければ（最後に触れてから5秒以上）、しぐさの行を記録する。
+  //   札はしぐさが終わってから出す（「生き物がしぐさをして、それを記録した」の順）
+  const KIND = ['glance', 'stretch', 'shift'];
+  let watchK = -1, watchEv = null;
+  function watch(t) {
+    const ev = r.idleAt?.(t);
+    if (ev) { watchEv = ev; return; }
+    if (!watchEv || watchEv.k === watchK) return;
+    const ev0 = watchEv; watchEv = null; watchK = ev0.k;
+    if (ev0.dt < 1.8 || t - lastTapT < 5 || t - lastRecT < 1.5 || sheet.classList.contains('open')) return;
+    lastRecT = t;
+    setTimeout(() => record('watch', KIND[ev0.kind]), 300);
+  }
+
   const openAt = 0.15, openDur = 1.1;
   let prev = performance.now();
   const loop = nowMs => {
     const t = (nowMs - t0) / 1000;
     r.frame(t, ease(Math.max(0, (t - openAt) / openDur)), react(t));
     r.adapt(nowMs - prev); prev = nowMs;
+    watch(t);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
