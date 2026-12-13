@@ -146,12 +146,14 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     //   顔が窓の上半分に残る範囲（中心から 0.1R 上〜0.06R 下）でだけ動かす
     const landSit = v4 && scene.hab > 1.5;
     const fy = landSit ? Math.max(-0.1 * R, Math.min(0.06 * R, 0.38 * R - (rig.box.y1 - ctr.cy) * ppuA)) : -R * (v4 ? 0.1 : 0.08);
-    const focus = [lens[0] + (react?.shift?.[0] ?? 0), lens[1] + fy + (react?.shift?.[1] ?? 0)];   // 窓の中心より少し上（足もとに地面を見せる）
+    // 11回目: 脚で立つ系統は、shift で画面ごとずらさず、体だけをずらす（足先が地面の上を滑らないように）
+    const bodyShift = rig.legs ? react?.shift : null;
+    const focus = [lens[0] + (bodyShift ? 0 : react?.shift?.[0] ?? 0), lens[1] + fy + (bodyShift ? 0 : react?.shift?.[1] ?? 0)];   // 窓の中心より少し上（足もとに地面を見せる）
     const half = R / ppuA;                          // テクスチャの半分の幅（設計図の単位）
     const box = [ctr.cx - half + (lens[0] - focus[0]) / ppuA, ctr.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
 
     // 1. 生き物
-    const ps = pose(rig, t, poseBuf, v4 ? 2.2 / ppuA : 0, react?.limbs);   // v4: 付属器の先も 4.4 CSS px より細くしない
+    const ps = pose(rig, t, poseBuf, v4 ? 2.2 / ppuA : 0, bodyShift ? { ...react?.limbs, body: [bodyShift[0] / ppuA, bodyShift[1] / ppuA] } : react?.limbs);   // v4: 付属器の先も 4.4 CSS px より細くしない
     gl.bindTexture(gl.TEXTURE_2D, data);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEX_W, TEX_H, gl.RGBA, gl.FLOAT, ps.data);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.cre.fb);
@@ -197,7 +199,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     // 9回目: 背骨で動く系統（体節型）は、地面の上面を静止の姿勢の腹の下端に合わせる（腹が地面に着き、すき間に浮いて見えない）。
     //   地面の上面は基準より下がり（ブロックの高さとばらつき）、描いた腹は輪郭のぶん設計図より少し上に出る。
     //   2820 の画面のピクセルで測ると、基準を腹の下端から 0.13R 上に置くと、腹の下端が草の上面に少し沈む
-    const belly = rig.spine ? focus[1] + (Math.max(...rig.ellipses.map(e => e[1] + e[3])) - ctr.cy) * ppuA : null;
+    const belly = rig.spine ? focus[1] + ((rig.legs ? rig.ground : Math.max(...rig.ellipses.map(e => e[1] + e[3]))) - ctr.cy) * ppuA : null;   // 11回目: 脚で立つ系統は足先
     const gBase = landSit && belly != null ? Math.max(0.2, Math.min(0.5, (belly - lens[1]) / R - 0.13)) : -9;
     set(gl, S, 'uGroundY', gBase); map.gBase = gBase; map.belly = belly;
     const groundY = gBase > -5 ? lens[1] + R * (gBase + 0.11) : lens[1] + R * (scene.hab > 1.5 ? (v4 ? 0.39 : 0.62) : 0.68);

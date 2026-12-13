@@ -45,6 +45,17 @@ function polyOf(s) {
   return null;
 }
 
+// 2本の骨（長さ L1, L2）で付け根 a から足先 b へ届くときの、ひざの位置。out はひざを曲げる向き（-1 前、1 後ろ）。
+// 届かないときは足先を付け根の側へ寄せたものとして解く（脚はまっすぐ伸びきる）。三角関数を使わず、平方根だけで解く
+export function kneeOf(a, b, L1, L2, out) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d0 = Math.hypot(dx, dy) || 1e-6;
+  const d = Math.max(Math.abs(L1 - L2) + 1e-3, Math.min(L1 + L2 - 1e-3, d0));
+  const ux = dx / d0, uy = dy / d0, m = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - m * m));
+  let px = -uy, py = ux;                       // 付け根から足先への向きに直交する2方向のうち、out の側（横）かつ上を選ぶ
+  if (px * out < 0 || (Math.abs(px) < 1e-3 && py > 0)) { px = -px; py = -py; }
+  return [a[0] + ux * m + px * h, a[1] + uy * m + py * h];
+}
+
 function membranePoly(s) {
   const pts = [s.base];
   quad(s.base, s.ctrl1, s.far, 4, pts);
@@ -108,6 +119,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     ? Array.from({ length: 9 }, (_, i) => [C0 + wob(plan.id, i) * plan.w * 0.58, C0 + wob(plan.id, i + 20) * plan.h * 0.58, 1.8 + Math.abs(wob(plan.id, i + 40)) * 2.6])
     : [];
 
+  let footY = null;    // 11回目: 脚のある体節型の、足先の高さ（設計図の単位）
   let spine = false;   // 9回目: 体節型の4回目以降の姿勢は、pose で背骨の鎖として動かす
   // 5回目（faceFirst、Muse のレビュー 2026-12-13 14:48）: 体節型の姿勢。水平に浮いた長い胴が芋虫に見えるため、
   // 頭の直後をくびれさせ、胴を少し詰め、翼を背中より上へ開き、頭側を上げて全体を約12度傾ける（尾が地面に近づく）。
@@ -151,6 +163,33 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
       m.pivot = T(m.pivot[0], m.pivot[1]);
     });
     spine = true;
+    // 11回目（Muse 15:52 の資料1の残り「足先を地面に着ける」）: 脚のある体節型。設計図の脚は体の両端から下へ垂れる紐で、
+    //   横から見た姿勢では胴の下に並ばない。見せ方の調整として、脚を胴の節の下へ対で付け直す（本数は設計図のまま）。
+    //   手前の脚と奥の脚を1対にし、前の対は足先を前へ、後ろの対は後ろへ開く。体は脚の分だけ地面から持ち上がる。
+    //   各脚は 付け根・ひざ・足先・つま先 の4点。pose で、付け根は節について行き、足先は地面に置いたまま、ひざを2本の骨の長さから解く
+    if (look.limb === 'leg' && strands.length) {
+      const n = ellipses.length, pairs = Math.max(1, Math.round(strands.length / 2));
+      const G0 = Math.max(...ellipses.map(e => e[1] + e[3])), hdr = ellipses[0][3];
+      footY = G0 + hdr * 0.8;
+      const lo = 2, hi = Math.max(2, n - 2);
+      strands.length = 0;
+      for (let p = 0; p < pairs; p++) {
+        const i = pairs === 1 ? Math.round((lo + hi) / 2) : Math.round(lo + p * (hi - lo) / (pairs - 1));
+        const [x, y, rx, ry] = ellipses[Math.min(n - 1, i)];
+        const spread = pairs === 1 ? 0.15 : 0.5 - p / (pairs - 1);   // 前の対ほど足先を前（頭の側、-x）へ
+        const w0 = Math.max(3, ry * 0.22);
+        for (const back of [true, false]) {
+          const hip = [x + (back ? rx * 0.22 : -rx * 0.04) - Math.max(0, spread) * rx * 0.5, y + ry * (back ? 0.3 : 0.5)];   // 前の対は節の前寄りに付ける
+          const foot = [hip[0] - spread * rx * 1.1 + (back ? rx * 0.1 : 0), footY - (back ? hdr * 0.12 : 0)];
+          const d = Math.hypot(foot[0] - hip[0], foot[1] - hip[1]), L1 = d * 0.68, L2 = d * 0.66;
+          const out = spread >= 0 ? -1 : 1;            // ひざは足先を開く側の上へ曲がる
+          const knee = kneeOf(hip, foot, L1, L2, out);
+          const toe = [foot[0] + out * w0 * 1.3, foot[1]];
+          strands.push({ back, pts: [hip, knee, foot, toe], w0, w1: w0 * 0.6,
+            leg: { seg: Math.min(n - 1, i), L1, L2, out, foot, toeD: out * w0 * 1.3, phase: p * 1.1 + (back ? 1.7 : 0), lead: p === 0 } });
+        }
+      }
+    }
   }
 
   // 10回目（Muse 15:52 の資料3「模様は乱数の配置ではなく生成の規則で」）: 4回目以降の画面の斑点を、体の形から決まる規則で置き直す。
@@ -214,6 +253,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     core: { cx: (c0 + c1) / 2, cy: (d0 + d1) / 2, r: Math.max(c1 - c0, d1 - d0) / 2 },
     face,
     ellipses, polys, membranes, strands, eyes, spots, spine,
+    legs: footY != null, ground: footY,   // 11回目: 脚で立つ系統は、地面の上面を足先に合わせる
     limb: look.limb || 'none',
     pattern: PATTERN[look.pattern] ?? 0,
     cover: COVER[look.cover] ?? 0,
@@ -249,7 +289,7 @@ function spinePose(rig, t) {
     const f = i === 0 ? 1 : i === 1 ? 0.85 : Math.max(0.3, 0.6 - (i - 2) * 0.12) + (i === n - 1 ? 0.25 : 0);
     const d = D(t - i * 0.32);
     let x = E[i][0] + d[0] * f, y = E[i][1] + d[1] * f;
-    if (i >= 2) y += hd * 0.09;                                    // 重さ: 胴は地面へ引かれる
+    if (i >= 2 && !rig.legs) y += hd * 0.09;                       // 重さ: 胴は地面へ引かれる（脚で立つ系統は脚が支える）
     if (i === n - 1 && n > 3) y -= hd * 0.05 * (0.5 + 0.5 * Math.sin(t * 0.9 - 2));   // 尾の先はときどき少し持ち上がる
     if (i > 0) {                                                   // 距離の制約と角度の制約（前の節から）
       const [px, py] = P[i - 1], L = Math.hypot(E[i][0] - E[i - 1][0], E[i][1] - E[i - 1][1]);
@@ -259,11 +299,35 @@ function spinePose(rig, t) {
       a = a0 + Math.max(-0.35, Math.min(0.35, da));
       x = px + Math.cos(a) * L; y = py + Math.sin(a) * L;
     }
-    const pen = Math.max(0, y + E[i][3] - G);                      // 地面より下へは沈まない。押しつけた分だけつぶれる
+    const pen = rig.legs ? 0 : Math.max(0, y + E[i][3] - G);       // 地面より下へは沈まない。押しつけた分だけつぶれる
     y -= pen; press.push(Math.min(1, pen / (hd * 0.08)));
     P.push([x, y]); dl.push([x - E[i][0], y - E[i][1]]);
   }
   return { P, dl, press };
+}
+// 11回目: 脚1本の姿勢。付け根は節について行き、足先は地面に置いたまま、ひざを解き直す。
+//   足先は決まった間隔（3.2秒、脚ごとに位相をずらす）で、そのときの付け根の位置へ 0.32秒で踏み直す（体が動いた分だけ持ち上げる）。
+//   どの時刻の足先も、その時刻と前の踏み直しの時刻の付け根の位置だけで決まる（状態を持たない）。
+//   触れた側へ寄るとき（act.reach）は、触れた側のいちばん前の手前の脚だけ、足先を持ち上げて前へ出す
+function legPose(rig, s, t, act, dOf, X, minR, put, k) {
+  const L = s.leg, hd = rig.ellipses[0][3], [hx, hy] = s.pts[0];
+  const d = dOf(L.seg), hip = [hx + d[0], hy + d[1]];
+  const P = 3.2, k0 = Math.floor((t - L.phase) / P), tk = L.phase + k0 * P;
+  const hxAt = tt => spinePose(rig, tt).dl[L.seg][0];
+  const X0 = hxAt(tk - P), X1 = hxAt(tk), u = Math.min(1, Math.max(0, (t - tk) / 0.32)), e = u * u * (3 - 2 * u);
+  let fx = L.foot[0] + X0 + (X1 - X0) * e, fy = L.foot[1] - Math.sin(u * Math.PI) * Math.min(1, Math.abs(X1 - X0) / (hd * 0.04)) * hd * 0.1;
+  const R = act?.reach;
+  if (R && !s.back && L.lead) {
+    const m = Math.min(1, Math.hypot(R[0], R[1]) / 9);
+    fx += Math.sign(R[0] || -1) * hd * 0.25 * m; fy -= hd * 0.42 * m;   // 片方の前脚を持ち上げて、触れた側へ差し出す
+  }
+  const foot = [fx, fy], knee = kneeOf(hip, foot, L.L1, L.L2, L.out), toe = [fx + L.toeD, fy];
+  [hip, knee, foot, toe].forEach(([x, y], j) => {
+    const [px, py] = X(x, y);
+    const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * Math.min(1, j / 2)) * 0.85 + 0.35) * (j === 3 ? 0.8 : 1);
+    put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);
+  });
+  return k;
 }
 // 静止の姿勢で、点 (x, y) にいちばん近い節の番号
 const nearestSeg = (E, x, y) => { let b = 0, bd = 1e9; E.forEach((e, i) => { const d = Math.hypot((x - e[0]) / e[2], (y - e[1]) / e[3]); if (d < bd) { bd = d; b = i; } }); return b; };
@@ -275,7 +339,11 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
   const bob = sp ? 0 : Math.sin(t * 0.9) * 1.1, tilt = sp ? 0 : Math.sin(t * 0.6) * 0.035;
   const ct = Math.cos(tilt), st = Math.sin(tilt);
   const X = (x, y) => [cx + (x - cx) * ct - (y - cy) * st, cy + (x - cx) * st + (y - cy) * ct + bob];
-  const dOf = i => sp ? sp.dl[i] : [0, 0];
+  // 11回目: 脚で立つ系統は、体だけが動き、足先は地面に残る。act.curl（触れると縮む）は身を低くし、伸びは背を伸ばす。
+  //   act.body（設計図の単位）は、画面全体をずらす代わりに体だけをずらす量（gl.mjs が shift から換算して渡す）
+  const hdR = rig.ellipses[0]?.[3] ?? 0;
+  const crouch = rig.legs ? (act?.curl ?? 0) * hdR * 0.22 : 0, bodyO = rig.legs && act?.body ? act.body : [0, 0];
+  const dOf = i => sp ? [sp.dl[i][0] + bodyO[0], sp.dl[i][1] + bodyO[1] + crouch * (i === 0 ? 0.55 : 1)] : [0, 0];
   const put = (row, i, a, b, c2, d) => { const k = (row * TEX_W + i) * 4; out[k] = a; out[k + 1] = b; out[k + 2] = c2; out[k + 3] = d; };
 
   // 行0: 多角形の点（1テクセルに2点）、行1: 多角形の範囲、行2: 楕円、行3: 紐の点、行4: 目、行5: 斑点
@@ -322,6 +390,7 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
   let k = 0;
   rig.strands.forEach((s, si) => {
     const n = s.pts.length;
+    if (s.leg) { k = legPose(rig, s, t, act, dOf, X, minR, put, k); return; }
     const phase = si * 1.3 + (s.back ? Math.PI : 0); // 前後で交互に振る
     const curl = 1 - 0.24 * (act?.curl ?? 0);          // 試作11: 触れると触手を根元へ縮める
     const [bx, by] = s.pts[0];

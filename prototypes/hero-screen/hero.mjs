@@ -125,6 +125,8 @@ export async function setup() {
     const s = all.find(x => x.key === q.get('subject'));
     if (s) { hero = s.entry; world = { star: s.world.star, gravity: s.world.gravity }; fixture = s; }
   }
+  // ?limb=leg&n=4: 主役の動く部分だけを差し替える（確かめ専用。今の惑星には脚のある体節型がまだいないため）
+  if (hero && q.has('limb')) hero = { ...hero, look: { ...hero.look, limb: q.get('limb'), limbN: Number(q.get('n') || 4) } };
   if (!hero) throw new Error('いま生きている系統がない');
   fillUI(W, snapshots, hero);
   if (fixture?.entry && fixture.key?.startsWith('c')) $('#hero-meta').textContent = `#${hero.born} に分かれた（#312 まで手元で取り込んだときの主役）`;
