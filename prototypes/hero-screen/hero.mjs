@@ -107,7 +107,8 @@ function fillUI(W, snapshots, hero) {
   }
 }
 
-async function main() {
+// 画面を組み立てて、描画の準備までする（試作11 からも使う）。WebGL2 が無ければ null
+export async function setup() {
   const { W, snapshots } = await load();
   const list = bestiary(W);
   const want = Number(q.get('id'));
@@ -139,15 +140,22 @@ async function main() {
   scene.fire = civ?.stage === 'trace';
   const canvas = $('#gl');
   let r;
-  try { r = createRenderer(canvas, { rig, scene, mode }); }
+  try { r = createRenderer(canvas, { rig, scene, mode, pull: q.has('pull') ? Number(q.get('pull')) : 0.94 }); }
   catch (e) { // WebGL2 が無い端末: 本番の図鑑カードの絵を窓に置く
     console.warn(e);
     $('#lens').insertAdjacentHTML('afterbegin', `<div class="fallback">${creatureSVG(hero, world, { size: 300 })}</div>`);
-    return;
+    return null;
   }
   const relayout = () => r.resize(layoutOf());
   relayout();
   addEventListener('resize', relayout);
+  return { W, snapshots, hero, world, fixture, civ, rig, scene, r, mode };
+}
+
+async function main() {
+  const ctx = await setup();
+  if (!ctx) return;
+  const { r } = ctx;
 
   // ?t=秒 で、その時刻の1枚だけを描いて止める（スクリーンショットと比べのため）
   const freeze = q.has('t') ? Number(q.get('t')) : null;
@@ -175,4 +183,5 @@ async function main() {
   requestAnimationFrame(loop);
 }
 
-main().catch(e => { $('#err').textContent = '組み立てに失敗しました: ' + (e?.message ?? e); console.error(e); });
+// 試作11 などが部品として読み込むときは、globalThis.TG_NO_AUTOSTART を立ててから import する
+if (!globalThis.TG_NO_AUTOSTART) main().catch(e => { $('#err').textContent = '組み立てに失敗しました: ' + (e?.message ?? e); console.error(e); });

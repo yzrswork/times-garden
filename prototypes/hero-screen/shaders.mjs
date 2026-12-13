@@ -34,6 +34,7 @@ uniform float uK, uSteps3, uBlink, uTime, uH, uW;
 uniform int uPattern, uCover;
 uniform vec3 uBase, uShade, uLight, uBack, uPat, uInk, uRim, uAccent, uIris, uBounce;
 uniform vec2 uLook;
+uniform float uFaceK;       // 1: 4回目以降の画面（顔のまわりの斑点を淡く、腹を一段暗く）
 out vec4 o;
 
 vec4 T(int x, int y){ return texelFetch(uData, ivec2(x, y), 0); }
@@ -182,8 +183,11 @@ void main(){
     float inCore = 1. - smoothstep(-1.2, 0., dCore);
     // 模様（形質の言い分け。draw.mjs と同じ置き場所）
     if (uPattern == 1){
+      // 6回目（Muse）: 顔のまわりの斑点は淡くして、目を斑点に埋もれさせない
+      vec2 eye0 = uNEye > 0 ? T(0, 4).xy : vec2(-1e3);
       for (int i = 0; i < uNSpot; i++){ vec4 s = T(i, 5); float d = length(p - s.xy) - s.z;
-        alb = mix(alb, uPat, (1. - smoothstep(-aa, aa, d)) * .75 * inCore); }
+        float nearF = uFaceK * (1. - smoothstep(uH * .3, uH * .75, length(s.xy - eye0)));
+        alb = mix(alb, uPat, (1. - smoothstep(-aa, aa, d)) * .75 * inCore * (1. - .65 * nearF)); }
     } else if (uPattern == 2){
       float v = (p.x + (p.y - uBox.y - uBox.z * .5) * .5) / 6.5; float f = abs(fract(v) - .5);
       alb = mix(alb, uPat, (1. - smoothstep(.2, .2 + aa / 6.5, f)) * .7 * inCore);
@@ -203,6 +207,8 @@ void main(){
     float lam = dot(n, normalize(L));
     // つや（濡れた肌の小さな光）
     c += vec3(1.) * smoothstep(.93, .97, lam) * (uCover == 3 ? .35 : .14);
+    // 6回目（Muse）: 腹（下を向く側）を一段暗く。段の境ははっきりさせる（トゥーン）
+    c = mix(c, c * .74, uFaceK * smoothstep(.3, .42, dot(gB, vec2(0., 1.))) * inCore);
     // 下からの照り返し（水底や地面の色）
     c += uBounce * smoothstep(.25, .9, dot(gB, vec2(0., 1.))) * (1. - clamp(-dB / R, 0., 1.)) * .22;
     // 輪郭
@@ -307,8 +313,10 @@ vec3 space(vec2 p){
   }
   // 恒星のまぶしさ
   float dS = length(p - uStar);
-  col += uGlow * (exp(-dS / 16.) * 1.4 + exp(-dS / 70.) * .35 + exp(-dS / 220.) * .12);
-  col += vec3(1.) * smoothstep(5., 2., dS) * 1.5;
+  // 5回目: 主役の目より目立たないよう、まぶしさを約25%落とし、芯を小さく（Muse）
+  float sk = 1. - .25 * uFocusK;
+  col += uGlow * (exp(-dS / (16. - 3. * uFocusK)) * 1.4 + exp(-dS / 70.) * .35 + exp(-dS / 220.) * .12) * sk;
+  col += vec3(1.) * smoothstep(5. - uFocusK, 2. - uFocusK * .5, dS) * 1.5 * sk;
   // 光条（控えめ、横を長く縦を短く。左右対称の十字はレンズの安い光に見えるため）
   vec2 q = p - uStar;
   float ray = exp(-abs(q.y) * 1.1) * exp(-abs(q.x) / 75.) + exp(-abs(q.x) * 1.4) * exp(-abs(q.y) / 24.) * .45;
@@ -368,12 +376,12 @@ float sdBlade(vec2 u, vec2 b, float a, float l, float w){
 vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
   float t = uTime;
   // 遠景: 地平線の少し上の山なみ。空の色に溶かして、地平線の光を受ける
-  float farY = .31 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .16 - .035 * abs(sin(u.x * 2.7 + uSeed));
+  float farY = .17 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .16 - .035 * abs(sin(u.x * 2.7 + uSeed));
   vec3 farC = mid * .62 + hor * .16;
   col = mix(col, farC, smoothstep(farY - .004, farY + .004, u.y));
   col += hor * .12 * exp(-abs(u.y - farY) * 70.) * step(u.y, farY + .01);      // 稜線のふちの光
   // 近い丘: 地面の少し上に、暗い低い丘を1枚（遠景との明暗の差で奥行きを出す）
-  float nearY = .45 - (fbm2(vec2(u.x * 1.5 + uSeed + 3., 2.)) - .5) * .1;
+  float nearY = .29 - (fbm2(vec2(u.x * 1.5 + uSeed + 3., 2.)) - .5) * .1;
   vec3 nearC = mix(uGround, uBg1, .6) * .3;
   col = mix(col, nearC, smoothstep(nearY - .004, nearY + .004, u.y));
   col += hor * .1 * exp(-abs(u.y - nearY) * 90.) * step(u.y, nearY + .006);
@@ -395,16 +403,16 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
       col = mix(col, cliff, 1. - smoothstep(-.004, .004, d));
       // 崖のくぼみ（暗い横穴）。痕跡の段階なら、奥に小さな火
       if (k == 0){
-        vec2 cv = (u - vec2(-.8, .18)) / vec2(.075, .05);
+        vec2 cv = (u - vec2(-.8, .06)) / vec2(.075, .05);
         float cave = length(vec2(cv.x, max(cv.y, 0.) * 1.4 + min(cv.y, 0.)));
         col = mix(col, uInk * 1.4, (1. - smoothstep(.92, 1.08, cave)) * .9);
         if (uFire > .5){
           float fl = .75 + .25 * sin(t * 9.) * sin(t * 5.3 + 1.) + .1 * sin(t * 17.);
-          vec2 fp = (u - vec2(-.8, .2)) / vec2(.03, .045 * fl);
+          vec2 fp = (u - vec2(-.8, .08)) / vec2(.03, .045 * fl);
           float flame = smoothstep(1., .2, length(vec2(fp.x * (1. + fp.y * .6), fp.y)));
           vec3 fire = mix(vec3(1., .55, .22), uGlow, .25);
           col = mix(col, fire * 1.35, flame * .9);
-          col += fire * .32 * exp(-length((u - vec2(-.8, .2)) * vec2(1., 1.6)) * 18.) * fl;   // 横穴の内側を照らす
+          col += fire * .32 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * 18.) * fl;   // 横穴の内側を照らす
         }
       }
     }
@@ -467,7 +475,7 @@ vec3 habitat(vec2 p, vec2 u){
     // 4回目: 空の上を深く、地平線の光を細く強く（灰色のくすみを減らす）
     if (uFocusK > .5){
       col = mix(col * .78, col, smoothstep(-.9, .1, u.y));
-      col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .27) * 13.);
+      col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .13) * 13.);
     }
     // 横に流れる雲（平たい帯。下側が地平線の光を受ける）
     for (int k = 0; k < 2; k++){
@@ -484,7 +492,7 @@ vec3 habitat(vec2 p, vec2 u){
   vec2 lightC = mix(vec2(0., -.1), uFace + vec2(0., .04), uFocusK);
   col += uGlow * (.13 + .07 * uFocusK * (land ? -.9 : 1.)) * exp(-length((u - lightC) * vec2(1., 1.3)) * (2.6 + uFocusK * .6));
   // 遠景の丸い岩（霞む）。陸では丘を3枚重ね、遠いほど空の色に溶かす（空気遠近）
-  float ground = land ? .5 : .56;
+  float ground = land ? mix(.5, .3, uFocusK) : .56;   // 5回目: 陸は地面を上げて、主役の尾を地面に近づける
   if (land && uFocusK < .5){
     for (int k = 0; k < 3; k++){
       float fk = float(k);
@@ -525,7 +533,7 @@ vec3 habitat(vec2 p, vec2 u){
     float fk = float(k);
     float w = .17 + hash12(vec2(fk, uSeed)) * .07;
     float cx = -1.05 + fk * .34 + (hash12(vec2(fk, uSeed + 1.)) - .5) * .06;
-    float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * .12;
+    float top = ground + .06 + hash12(vec2(fk, uSeed + 2.)) * mix(.12, .05, uFocusK * (land ? 1. : 0.));   // v4 の陸は段差を小さく（主役の尾が乗る面）
     float d = sdRoundBox(u - vec2(cx, top + .6), vec2(w, .6), .07);
     if (land){   // 上面に苔や草のこぶ（丸いでこぼこ）
       float bump = .5 + .5 * sin(u.x * 46. + fk * 2.1) * sin(u.x * 19. + fk);

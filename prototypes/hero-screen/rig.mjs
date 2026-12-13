@@ -98,7 +98,7 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     hd[2] *= 1.24; hd[3] *= 1.24; hd[0] -= hd[2] * 0.12; hd[1] -= hd[3] * 0.06;
     const n = eyes.length, rx = hd[2], ry = hd[3];
     eyes.forEach((e, i) => {
-      e[0] = hd[0] - rx * 0.22 + (n > 1 ? (i - (n - 1) / 2) * rx * 0.5 : 0);
+      e[0] = hd[0] - rx * 0.36 + (n > 1 ? (i - (n - 1) / 2) * rx * 0.5 : 0);   // 5回目: 進む向きへ少し前寄り（Muse）
       e[1] = hd[1] - ry * 0.16 - (n > 2 && (i === 0 || i === n - 1) ? -ry * 0.12 : 0);
       e[2] = Math.min(e[2] * 1.15, rx * (n > 1 ? 0.3 : 0.44));
     });
@@ -107,6 +107,32 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
   const spots = look.pattern === 'spots'
     ? Array.from({ length: 9 }, (_, i) => [C0 + wob(plan.id, i) * plan.w * 0.58, C0 + wob(plan.id, i + 20) * plan.h * 0.58, 1.8 + Math.abs(wob(plan.id, i + 40)) * 2.6])
     : [];
+
+  // 5回目（faceFirst、Muse のレビュー 2026-12-13 14:48）: 体節型の姿勢。水平に浮いた長い胴が芋虫に見えるため、
+  // 頭の直後をくびれさせ、胴を少し詰め、翼を背中より上へ開き、頭側を上げて全体を約12度傾ける（尾が地面に近づく）。
+  // どれも見せ方の調整で、節の数、目の数と種類、翼の本数は設計図のまま
+  if (faceFirst && plan.form === 'seg' && ellipses.length > 2) {
+    // 首のくびれ: 頭の節を前へ出し、2つ目の節を頭と3つ目の節のあいだの細い首にする（頭と胴が直接重ならないように）
+    const hd = ellipses[0], nk = ellipses[1], s3 = ellipses[2];
+    const fwd = hd[2] * 0.3;
+    hd[0] -= fwd; hd[1] -= hd[3] * 0.08; eyes.forEach(e => { e[0] -= fwd; e[1] -= hd[3] * 0.08; });
+    nk[2] = hd[2] * 0.42; nk[3] = hd[3] * 0.42;
+    nk[0] = ((hd[0] + hd[2]) + (s3[0] - s3[2])) / 2; nk[1] = (hd[1] + s3[1]) / 2 + hd[3] * 0.1;
+    let ex0 = 1e9, ex1 = -1e9, ey0 = 1e9, ey1 = -1e9;
+    ellipses.forEach(([x, y, rx, ry]) => { ex0 = Math.min(ex0, x - rx); ex1 = Math.max(ex1, x + rx); ey0 = Math.min(ey0, y - ry); ey1 = Math.max(ey1, y + ry); });
+    const ocx = (ex0 + ex1) / 2, ocy = (ey0 + ey1) / 2;
+    const tilt = 0.21, ct = Math.cos(tilt), st = Math.sin(tilt), squeeze = 0.88;
+    const T = (x, y) => { const dx = (x - ocx) * squeeze, dy = y - ocy; return [ocx + dx * ct - dy * st, ocy + dx * st + dy * ct]; };
+    const mv = a => { const [x, y] = T(a[0], a[1]); a[0] = x; a[1] = y; };
+    ellipses.forEach(mv); eyes.forEach(mv); spots.forEach(mv);
+    polys.forEach(p => p.pts = p.pts.map(([x, y]) => T(x, y)));
+    strands.forEach(s2 => s2.pts = s2.pts.map(([x, y]) => T(x, y)));
+    membranes.forEach(m => {
+      const up = -m.side * 0.62, cu = Math.cos(up), su = Math.sin(up);   // 翼を背中より上へ開く
+      m.pts = m.pts.map(([x, y]) => { const dx = x - m.pivot[0], dy = y - m.pivot[1]; return T(m.pivot[0] + dx * cu - dy * su, m.pivot[1] + dx * su + dy * cu); });
+      m.pivot = T(m.pivot[0], m.pivot[1]);
+    });
+  }
 
   // 外接の箱（揺れの余白を足す）。画面ではこの箱の中心を観測窓の中心に置く
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

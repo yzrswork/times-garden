@@ -45,7 +45,7 @@ const set = (gl, loc, name, v) => {
 const seti = (gl, loc, name, v) => { if (loc[name] != null) gl.uniform1i(loc[name], v); };
 
 // mode: 'v4'（4回目、既定）、'v3'（3回目までの既定）、'v3big'（3回目の ?big）
-export function createRenderer(canvas, { rig, scene, mode = 'v4' }) {
+export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 }) {
   const big = mode === 'v3big', v4 = mode === 'v4';
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
   if (!gl) throw new Error('WebGL2 が使えない');
@@ -94,14 +94,19 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4' }) {
     // big（見比べ用）: 体の塊が窓の直径の 0.65 になるまで寄る。触手や翼の先は窓の外へはみ出してよい
     // v4（4回目、Muse 2026-12-13「主役を画面の4〜5割、顔が焦点」）: 体の塊が窓の直径の 0.72 まで寄り、
     //   顔（目の平均）と体の塊の中心のあいだを、窓の中心の少し上に置く。付属器の先は窓の縁で切れてよい
-    const ppu = v4 ? Math.min((R * 2 * 0.72) / (rig.core.r * 2), (R * 4.4) / (rig.box.r * 2))
+    // 5回目: Muse のレビューで全体を 0.94 倍に引く（触手が一斉に窓の縁で切れて「押し込まれた」感じを和らげる。?pull=0.92 などで見比べ）
+    const ppu = v4 ? Math.min((R * 2 * 0.72 * pull) / (rig.core.r * 2), (R * 4.4 * pull) / (rig.box.r * 2))
       : big ? Math.min((R * 1.3) / (rig.core.r * 2), (R * 3.2) / (rig.box.r * 2)) : (R * 1.4) / (rig.box.r * 2);
     const lim = (d) => Math.max(-rig.core.r * 0.3, Math.min(rig.core.r * 0.3, d * 0.55));   // 長い体で尾が切れすぎないように
     const ctr = v4 ? { cx: rig.core.cx + lim(rig.face.cx - rig.core.cx), cy: rig.core.cy + lim(rig.face.cy - rig.core.cy) }
       : big ? rig.core : rig.box;
     const pop = 0.88 + 0.12 * Math.min(1, lensOpen) + Math.sin(Math.min(1, lensOpen) * Math.PI) * 0.05; // 開くときに少しはねる
     const ppuA = ppu * pop * (1 + (react?.pop ?? 0));
-    const focus = [lens[0] + (react?.shift?.[0] ?? 0), lens[1] - R * (v4 ? 0.1 : 0.08) + (react?.shift?.[1] ?? 0)];   // 窓の中心より少し上（足もとに地面を見せる）
+    // 6回目（Muse のレビュー）: 陸の v4 は、体の底（尾）を地面の上面（窓の中心から 0.38R 下）に下ろして、浮いて見えないようにする。
+    //   顔が窓の上半分に残る範囲（中心から 0.1R 上〜0.06R 下）でだけ動かす
+    const landSit = v4 && scene.hab > 1.5;
+    const fy = landSit ? Math.max(-0.1 * R, Math.min(0.06 * R, 0.38 * R - (rig.box.y1 - ctr.cy) * ppuA)) : -R * (v4 ? 0.1 : 0.08);
+    const focus = [lens[0] + (react?.shift?.[0] ?? 0), lens[1] + fy + (react?.shift?.[1] ?? 0)];   // 窓の中心より少し上（足もとに地面を見せる）
     const half = R / ppuA;                          // テクスチャの半分の幅（設計図の単位）
     const box = [ctr.cx - half + (lens[0] - focus[0]) / ppuA, ctr.cy - half + (lens[1] - focus[1]) / ppuA, half * 2];
 
@@ -119,7 +124,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4' }) {
     seti(gl, L, 'uPattern', rig.pattern); seti(gl, L, 'uCover', rig.cover);
     set(gl, L, 'uBox', box); set(gl, L, 'uRes', [T.cre.w, T.cre.h]);
     set(gl, L, 'uOutline', 2.1 / ppuA); set(gl, L, 'uK', rig.smooth); set(gl, L, 'uSteps3', rig.steps3);
-    set(gl, L, 'uBlink', react?.blink ?? blinkAt(t, rig.id)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w);
+    set(gl, L, 'uBlink', react?.blink ?? blinkAt(t, rig.id)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w); set(gl, L, 'uFaceK', v4 ? 1 : 0);
     set(gl, L, 'uLook', react?.look ?? [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5]);
     for (const [u, v] of [['uBase', c.base], ['uShade', c.shade], ['uLight', c.light], ['uBack', c.back], ['uPat', c.pat],
       ['uInk', c.ink], ['uRim', c.rim.map(x => x * (1 + 1.6 * (react?.rim ?? 0)))], ['uAccent', c.accent], ['uIris', c.iris], ['uBounce', scene.bounce]]) set(gl, L, u, v);
@@ -144,10 +149,12 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4' }) {
     set(gl, S, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]); set(gl, S, 'uFocusK', v4 ? 1 : 0); set(gl, S, 'uFire', scene.fire ? 1 : 0);
     // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
     const bottom = focus[1] + (rig.box.y1 - ctr.cy) * ppuA;
-    const groundY = lens[1] + R * (scene.hab > 1.5 ? 0.62 : 0.68);
+    const groundY = lens[1] + R * (scene.hab > 1.5 ? (v4 ? 0.39 : 0.62) : 0.68);
     const lift = Math.max(0, groundY - bottom - ps.bob * ppuA);
-    const spread = (rig.box.x1 - rig.box.x0) * 0.5 * ppuA * (0.7 + Math.min(0.6, lift / R));
-    set(gl, S, 'uShadow', [focus[0], groundY, spread, spread * 0.22]);
+    // v4: 体の塊の長さの約65%の楕円（Muse）。浮くほど広く薄く
+    const spread = v4 ? rig.core.r * 2 * 0.33 * ppuA * (1 + Math.min(0.6, lift / R))
+      : (rig.box.x1 - rig.box.x0) * 0.5 * ppuA * (0.7 + Math.min(0.6, lift / R));
+    set(gl, S, 'uShadow', [v4 ? map.coreP[0] : focus[0], groundY, spread, spread * 0.22]);   // v4: 体の塊の真下
     for (const [u, v] of Object.entries(scene.colors)) set(gl, S, u, v);
     quad();
 
