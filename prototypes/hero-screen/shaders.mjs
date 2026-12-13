@@ -420,6 +420,9 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
           // 横穴の内側を照らす橙のにじみ。6回目（Muse）: 炎は大きくせず、にじみの半径を約1.8倍に
           col += fire * .26 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (10. - 6.5 * boost)) * fl * (1. + 2. * boost);
           col += fire * .1 * boost * exp(-length(u - vec2(-.8, .08)) * 2.6);   // 試作11: 触れたときは崖の面まで照らす
+          // 8回目（Muse 15:36「火のにじみは拾えるが、まだ小さい点」）: 横穴の中が火に照らされて揺れ（床ほど明るい）、崖の面もふだんから淡く暖まる
+          col += fire * .2 * fl * (1. - smoothstep(.85, 1.05, cave)) * (.55 + .45 * smoothstep(-.6, .5, cv.y)) * uFocusK;
+          col += fire * .04 * fl * exp(-length((u - vec2(-.8, .1)) * vec2(1., 1.3)) * 3.4) * uFocusK;
         }
       }
     }
