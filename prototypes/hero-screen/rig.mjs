@@ -248,6 +248,17 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
     const phase = si * 1.3 + (s.back ? Math.PI : 0); // 前後で交互に振る
     const curl = 1 - 0.24 * (act?.curl ?? 0);          // 試作11: 触れると触手を根元へ縮める
     const [bx, by] = s.pts[0];
+    // 試作11 の8回目（Muse 15:36「触手を一斉に伸ばすより、触れた側の触手だけが波打ち、先が持ち上がるほうが読める」）:
+    //   触手の向き（根元から先）が触れた方向に近いほど大きく寄せて波打たせ、反対側の触手はほとんど動かさない
+    const R = act?.reach;
+    let rw = 0, nx = 0, ny = 0, rl = 0;
+    if (R) {
+      const [tx, ty] = s.pts[n - 1], dl = Math.hypot(tx - bx, ty - by) || 1;
+      rl = Math.hypot(R[0], R[1]);
+      const al = rl ? ((tx - bx) * R[0] + (ty - by) * R[1]) / (dl * rl) : 0;
+      rw = Math.pow(Math.max(0, al), 1.5) * 1.7 + 0.1;
+      nx = -(ty - by) / dl; ny = (tx - bx) / dl;
+    }
     for (let j = 0; j < n; j++) {
       let [x, y] = s.pts[j];
       if (j > 0) {
@@ -257,8 +268,9 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
         const sw = Math.sin(t * 1.7 - j * 0.75 + phase) * amp;
         x += (-dy / l) * sw; y += (dx / l) * sw;
       }
-      const rk = act?.reach ? Math.pow(j / Math.max(1, n - 1), 1.3) : 0;   // 先ほど大きく寄せる
-      const [px, py] = X(bx + (x - bx) * curl + (act?.reach?.[0] ?? 0) * rk, by + (y - by) * curl + (act?.reach?.[1] ?? 0) * rk);
+      const u = j / Math.max(1, n - 1), rk = R ? Math.pow(u, 1.3) * rw : 0;   // 先ほど大きく寄せる
+      const wv = R ? Math.sin(j * 0.9 - (act.ft ?? 0) * 9) * Math.min(4, rl * 0.45) * rw * u : 0;   // 寄せた触手は波打つ
+      const [px, py] = X(bx + (x - bx) * curl + (R?.[0] ?? 0) * rk + nx * wv, by + (y - by) * curl + (R?.[1] ?? 0) * rk + ny * wv);
       // 試作09: 触手は線ではなく塗る帯にする。4回目: 先の細いところにも最低の太さ（minR、Muse の意見）
       const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35);
       put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);

@@ -119,6 +119,7 @@ async function main() {
   const wing = hero.look?.limb === 'wing';
   // 慣れ: 体に触れた回数を、触れない時間で減らしながら数える（40秒で約1/e）。身のすくめ方は回数とともに弱まる
   let habitN = 0, habitT = 0, nTap = 0, lastTapT = -9, lastRecT = -9;
+  const TAP_LIFE = 5.5;   // 触れてからの反応（余韻を含む）の長さ。その間は待機のしぐさが出ない
   const habitK = () => Math.exp(-Math.max(0, habitN - 1) * 0.45);
 
   // 反応（Muse 15:11「視線を先に、ばらつきと間、連打は弱く、体は触れた方から逃げる」を受けた2回目）:
@@ -129,13 +130,14 @@ async function main() {
   function react(t) {
     if (!tap) return null;
     const dt = t - tap.t, db = dt - tap.lag, w = tap.weak;
-    if (dt > 3) { tap = null; return null; }
+    if (dt > TAP_LIFE) { tap = null; return null; }
     const toward = tap.dir;   // 顔から触った場所への向き（-1〜1）
     const idle = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
     // 視線: 触れた瞬間（0.06秒）にそちらへ。そっぽを向く気分なら、遅れのあと反対へそらし、1秒ほどで戻る
     let tgt = toward;
     if (tap.mood === 'away' && db > 0 && db < 1.1) tgt = [-toward[0] * 0.9, toward[1] * 0.3 - 0.3];
-    const lookMix = Math.min(1, dt / 0.06) * (1 - ease(Math.max(0, (dt - 1.6) / 0.8)));
+    // 戻りの余韻（Muse 15:36「元の姿勢へ正確に戻ると機械っぽい」）: 視線は 2.4秒で2割ほど残し、そこから約1.5秒かけてゆっくり戻す
+    const lookMix = Math.min(1, dt / 0.06) * (1 - 0.8 * ease(Math.max(0, (dt - 1.6) / 0.8))) * (dt > 2.4 ? Math.exp(-(dt - 2.4) / 1.5) : 1);
     const look = [idle[0] + (tgt[0] - idle[0]) * lookMix, idle[1] + (tgt[1] - idle[1]) * lookMix];
     const on = db > 0 ? 1 : 0;
     if (tap.region === 'eye') {
@@ -168,8 +170,10 @@ async function main() {
     const env = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.3) * Math.PI) * w;
     const limbs = wing ? (env ? { flap: env * 0.7, ft: Math.max(0, db) } : null)
       : ctx.rig.strands.length ? { reach: [toward[0] * 9 * env, toward[1] * 9 * env], ft: Math.max(0, db) } : null;
-    // 海では、触れた点から水の波紋が広がる（Muse 15:20 の提案）
-    const ripple = hero.place !== '陸' && tap.u ? [tap.u[0], tap.u[1], dt, 1] : null;
+    // 海では、触れた点から水の波紋が広がる（Muse 15:20 の提案）。陸の地面では、触れた所の土ぼこりが平たい輪になって広がる
+    //   （Muse 15:36「触れた点の UI の波紋は押した場所の印に見える。環境側の変化に置き換える」）
+    const ripple = !tap.u ? null : hero.place !== '陸' ? [tap.u[0], tap.u[1], dt, 1]
+      : tap.spot === 'ground' ? [tap.u[0], Math.min(0.46, Math.max(tap.u[1], 0.41)), dt, 2] : null;   // 土ぼこりは地面の上面に立てる
     return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire, limbs,
       pupil: 1 + 0.15 * env, ripple };   // 気になるものを見るときは、瞳が少し開く
   }
@@ -209,12 +213,11 @@ async function main() {
     k.textContent = ''; p.textContent = '';
     if (n) {
       st.seen.add(n.key); st.save(st.seen);
-      k.append(Object.assign(document.createElement('span'), { className: 'new', textContent: '記録' }),
-        Object.assign(document.createElement('b'), { textContent: `${shown()}/${total}` }), `観察ノート・${region === 'watch' ? '触れずに見ていた' : REG_JA[region]}`);
+      // 札は脇役（Muse 15:36「毎回同じ形で件数が増えるのは正解通知の手応え」）: 件数は札に出さず、ボタンの数字だけ静かに変える
+      k.append(Object.assign(document.createElement('span'), { className: 'new', textContent: '記録' }), `観察ノート・${region === 'watch' ? '触れずに見ていた' : REG_JA[region]}`);
       p.textContent = n.text;
       if (n.earth) p.append(Object.assign(document.createElement('span'), { className: 'earth', textContent: '地球では: ' + n.earth }));
       count.textContent = `${shown()}/${total}`;
-      count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
       // そろった瞬間（6回目）: いまの号で見えることを全部記録したら、札に一言足し、主役がゆっくりまばたきしてこちらを見返す。
       //   ごほうびではなく区切り。次に何かが見えるのは号が進んだとき（毎日来させる仕組みにはしない）
       if (shown() === total) {
@@ -253,10 +256,7 @@ async function main() {
     const mood = nTap === 1 ? 'normal' : rapid ? 'small' : region !== 'body' && r1 < 0.14 ? 'away' : r1 < 0.34 ? 'small' : 'normal';
     tap = { t, region, dir, spot, u, habit: region === 'body' ? habitK() : 1, lag: 0.1 + r2 * 0.2, blinks: mood === 'small' ? 1 : 1 + Math.floor(r3 * 3),
       mood, weak: rapid ? 0.35 : mood === 'small' ? 0.55 : 1 };
-    const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
-    const lb = lens.getBoundingClientRect();
-    rp.style.left = `${x - lb.left}px`; rp.style.top = `${y - lb.top}px`;
-    lens.append(rp); setTimeout(() => rp.remove(), 800);
+    // 触れた点の UI の波紋は出さない（Muse 15:36）。手応えは、主役の反応と、水面・地面・崖の火の変化だけ
     $('#hint').classList.add('gone');
     // 記録は、前の記録から 1.5 秒あけたときだけ（連打で行を埋めるのが近道にならないように）。
     // 札は主役の反応が始まってから 0.3 秒あとに出す（Muse 15:20「生き物が反応して、それを記録した」の順に）
@@ -317,7 +317,7 @@ async function main() {
     if (ev) { watchEv = ev; return; }
     if (!watchEv || watchEv.k === watchK) return;
     const ev0 = watchEv; watchEv = null; watchK = ev0.k;
-    if (ev0.dt < 1.8 || t - lastTapT < 5 || t - lastRecT < 1.5 || sheet.classList.contains('open')) return;
+    if (ev0.dt < 1.8 || t - lastTapT < TAP_LIFE + 2.1 || t - lastRecT < 1.5 || sheet.classList.contains('open')) return;
     lastRecT = t;
     setTimeout(() => record('watch', KIND[ev0.kind]), 300);
   }

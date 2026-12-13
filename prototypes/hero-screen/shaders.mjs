@@ -612,13 +612,17 @@ void main(){
   if (dL < 2.){
     vec3 h = habitat(p, u);
     // 試作11: 海で、まわりに触れた点から広がる波紋（3つの輪。広がりながら薄れる）。生き物より奥
+    //   強さ 2 は陸の地面の土ぼこり（平たい輪が2つ、地面の色で薄く）
     if (uRipple.w > 0.){
-      float rr = length((u - uRipple.xy) * vec2(1., 1.6)), age = uRipple.z;
+      bool dust = uRipple.w > 1.5;
+      float rr = length((u - uRipple.xy) * (dust ? vec2(1., 3.8) : vec2(1., 1.6))), age = uRipple.z;
+      vec3 rc = dust ? mix(uGround * 1.7 + .05, uGlow, .25) * .6 : mix(uGlow, uWater1, .3) * .7;
+      if (dust) h += rc * .5 * exp(-rr * rr / (.0015 + age * .01)) * exp(-age * 3.);   // 輪の内側に、舞い上がった土のかたまり
       for (int k = 0; k < 3; k++){
-        float a2 = age - float(k) * .22;
-        if (a2 > 0.){
-          float ring = exp(-pow((rr - a2 * .3) / (.012 + a2 * .018), 2.));
-          h += mix(uGlow, uWater1, .3) * ring * uRipple.w * .7 * exp(-a2 * 1.4);
+        float a2 = age - float(k) * (dust ? .3 : .22);
+        if (a2 > 0. && !(dust && k == 2)){
+          float ring = exp(-pow((rr - a2 * (dust ? .22 : .3)) / (.012 + a2 * .018), 2.));
+          h += rc * ring * exp(-a2 * (dust ? 2. : 1.4));
         }
       }
     }
