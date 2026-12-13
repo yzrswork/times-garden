@@ -125,11 +125,17 @@ async function main() {
     const look = [idle[0] + (tgt[0] - idle[0]) * lookMix, idle[1] + (tgt[1] - idle[1]) * lookMix];
     const on = db > 0 ? 1 : 0;
     if (tap.region === 'eye') {
-      // 目: 触った方を見返し、1〜3回まばたきして、少しはねる
+      // 目（Muse 15:20「見返されたと感じる場所なのに瞳の動きが読めない」を受けた3回目）:
+      //   触れた瞬間、瞳は触れた側へ寄って縮む（驚き）→ 遅れのあと、ゆっくり1回まばたき →
+      //   開き直すと、瞳はまっすぐこちらを向き、大きく開いて（見返す）、2秒ほどで戻る。2回目以降のまばたきは速く
+      const slow = Math.max(0, 1 - Math.abs(db - 0.1) / 0.11);
       const b = (c) => Math.max(0, 1 - Math.abs(db - c) / 0.07);
-      let bl = blinkAt(t, hero.id);
-      for (let i = 0; i < tap.blinks; i++) bl = Math.max(bl, b(0.06 + i * 0.22));
-      return { look, blink: bl, pop: spring(db, 0.035 * w, 12, 4.5) * on };
+      let bl = Math.max(blinkAt(t, hero.id), slow);
+      for (let i = 1; i < tap.blinks; i++) bl = Math.max(bl, b(0.1 + i * 0.3));
+      const back = db > 0.2 && tap.mood !== 'away';                 // まばたきのあと、こちらを見返す
+      const eyeLook = back ? [look[0] * (1 - lookMix), look[1] * (1 - lookMix)] : look;
+      const pupil = db < 0.2 ? 1 - 0.3 * Math.min(1, dt / 0.08) * w : 1 + (back ? 0.32 * w * Math.exp(-(db - 0.2) * 1.2) : 0);
+      return { look: eyeLook, blink: bl, pupil, pop: spring(db, 0.035 * w, 12, 4.5) * on };
     }
     if (tap.region === 'body') {
       // 体: 触れた方向と逆へ逃げるように身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
@@ -142,8 +148,12 @@ async function main() {
     // まわり: 先に目がそちらへ向き、遅れて少し寄っていく（好奇心）。崖の火なら火がぱっと明るくなる。そっぽを向く気分なら寄らない
     const lean = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.4) * Math.PI) * 9 * w;
     const fire = tap.spot === 'fire' ? Math.min(1, dt / 0.06) * decay(dt, 1, 1.1) : 0;
-    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire,
-      limbs: wing && tap.mood !== 'away' ? { flap: Math.sin(Math.min(1, Math.max(0, db) / 1.2) * Math.PI) * 0.7 * w, ft: Math.max(0, db) } : null };   // 翼のある系統は、そちらへ寄るときに羽ばたく
+    // 翼のある系統は羽ばたきながら寄る。触手のある系統は、触手の先を触れた側へ伸ばす（Muse 15:20「翼のない系統なりの応え」）
+    const env = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.3) * Math.PI) * w;
+    const limbs = wing ? (env ? { flap: env * 0.7, ft: Math.max(0, db) } : null)
+      : ctx.rig.strands.length ? { reach: [toward[0] * 9 * env, toward[1] * 9 * env], ft: Math.max(0, db) } : null;
+    return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire, limbs,
+      pupil: 1 + 0.15 * env };   // 気になるものを見るときは、瞳が少し開く
   }
 
   function regionAt(x, y) {
@@ -152,7 +162,9 @@ async function main() {
     const fx = x - m.faceP[0], fy = y - m.faceP[1];
     const dir = [Math.max(-1, Math.min(1, fx / 90)), Math.max(-1, Math.min(1, fy / 90))];
     const eyeR = Math.max(34, m.R * 0.2);
-    if ((hero.look?.eyeN ?? 0) > 0 && Math.hypot(fx, fy) < eyeR) return { region: 'eye', dir };
+    // 目: 触れた点の、目の中での向き（瞳を大きく寄せる。触れた点はほぼ目の上なので、顔からの向きでは小さすぎた）
+    const ed = (v) => Math.max(-1.5, Math.min(1.5, v / (eyeR * 0.5)));
+    if ((hero.look?.eyeN ?? 0) > 0 && Math.hypot(fx, fy) < eyeR) return { region: 'eye', dir: [ed(fx), ed(fy)] };
     // 体: 設計図の楕円（少し広め）と体の多角形に入っているか。体の塊の外接円だと、細長い体では地面まで「体」になった
     const rp = [(x - m.focus[0]) / m.ppuA + m.ctr.cx, (y - m.focus[1]) / m.ppuA + m.ctr.cy];
     const inEll = ctx.rig.ellipses.some(([ex, ey, rx, ry]) => ((rp[0] - ex) / (rx * 1.15)) ** 2 + ((rp[1] - ey) / (ry * 1.15)) ** 2 < 1);
@@ -215,8 +227,9 @@ async function main() {
     rp.style.left = `${x - lb.left}px`; rp.style.top = `${y - lb.top}px`;
     lens.append(rp); setTimeout(() => rp.remove(), 800);
     $('#hint').classList.add('gone');
-    // 記録は、前の記録から 1.5 秒あけたときだけ（連打で行を埋めるのが近道にならないように）
-    if (t - lastRecT >= 1.5) { lastRecT = t; record(region, spot); }
+    // 記録は、前の記録から 1.5 秒あけたときだけ（連打で行を埋めるのが近道にならないように）。
+    // 札は主役の反応が始まってから 0.3 秒あとに出す（Muse 15:20「生き物が反応して、それを記録した」の順に）
+    if (t - lastRecT >= 1.5) { lastRecT = t; if (e.now) record(region, spot); else setTimeout(() => record(region, spot), (tap.lag + 0.3) * 1000); }
   }
   lens.addEventListener('pointerdown', onTap);
 
@@ -257,7 +270,7 @@ async function main() {
       const U = { fire: [-0.8, 0.08], sky: [0.35, -0.62], ground: [0.2, 0.62], around: [-0.75, 0.45] }[reg];
       const pt = reg === 'eye' ? m.faceP : reg === 'body' ? [m.coreP[0] + m.coreR * 0.45, m.coreP[1] + m.coreR * 0.2] : [m.lens[0] + U[0] * m.R, m.lens[1] + U[1] * m.R];
       lastRecT = -9; lastTapT = -9;   // 撮影用の一括の触れ方は、連打の扱いにしない
-      onTap({ clientX: pt[0], clientY: pt[1] });
+      onTap({ clientX: pt[0], clientY: pt[1], now: true });
     }
   }
   if (q.has('notes')) { fillSheet(); sheet.classList.add('open'); }

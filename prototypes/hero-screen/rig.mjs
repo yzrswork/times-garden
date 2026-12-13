@@ -197,7 +197,8 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
 // 時刻 t（秒）の姿勢。描く内容は (系統の形質, t) だけで決まる（乱数は使わない）。
 // 揺れは「遅れて追う」: 付け根から先へ、位相を少しずつ遅らせる（art-bible 3 の付属器）。
 export const TEX_W = 128, TEX_H = 8;
-// act（試作11 の反応。無ければいつもの姿）: { flap: 0〜1 羽ばたきの強さ, ft: 触れてからの秒, curl: 0〜1 触手を縮める }
+// act（試作11 の反応。無ければいつもの姿）: { flap: 0〜1 羽ばたきの強さ, ft: 触れてからの秒, curl: 0〜1 触手を縮める,
+//   reach: [x, y] 触手の先を寄せる向きと量（設計図の単位） }
 export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0, act = null) {
   out.fill(0);
   const { cx, cy } = rig.box;
@@ -256,7 +257,8 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0
         const sw = Math.sin(t * 1.7 - j * 0.75 + phase) * amp;
         x += (-dy / l) * sw; y += (dx / l) * sw;
       }
-      const [px, py] = X(bx + (x - bx) * curl, by + (y - by) * curl);
+      const rk = act?.reach ? Math.pow(j / Math.max(1, n - 1), 1.3) : 0;   // 先ほど大きく寄せる
+      const [px, py] = X(bx + (x - bx) * curl + (act?.reach?.[0] ?? 0) * rk, by + (y - by) * curl + (act?.reach?.[1] ?? 0) * rk);
       // 試作09: 触手は線ではなく塗る帯にする。4回目: 先の細いところにも最低の太さ（minR、Muse の意見）
       const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35);
       put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);

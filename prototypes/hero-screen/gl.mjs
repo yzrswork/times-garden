@@ -85,7 +85,8 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
 
   // react（試作11 の観察→反応→記録から使う。無ければいつもの姿）:
   //   { look: [x, y] 目の向き（-1〜1）, blink: 0〜1, pop: 大きさの増減（0.05 で5%大きく）, rim: 縁の光の増し（0〜1）, shift: [x, y] CSS px,
-//     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ）, limbs: rig.mjs の pose の act（羽ばたき、触手を縮める） }
+//     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ）, limbs: rig.mjs の pose の act（羽ばたき、触手を縮める、伸ばす）,
+//     pupil: 瞳の大きさ（1 がいつも） }
   let map = null;
   function frame(t, lensOpen = 1, react = null) {
     const { view, lens, planet, star } = layout;
@@ -132,7 +133,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     const greet = v4 ? gIn * (1 - gOut) : 0;
     const idleLook = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
     const greetBlink = v4 ? Math.max(0, 1 - Math.abs(t - 1.62) / 0.07) : 0;
-    set(gl, L, 'uBlink', react?.blink ?? Math.max(blinkAt(t, rig.id), greetBlink)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w); set(gl, L, 'uFaceK', v4 ? 1 : 0);
+    set(gl, L, 'uBlink', react?.blink ?? Math.max(blinkAt(t, rig.id), greetBlink)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w); set(gl, L, 'uFaceK', v4 ? 1 : 0); set(gl, L, 'uPupil', react?.pupil ?? 1);
     set(gl, L, 'uLook', react?.look ?? [idleLook[0] * (1 - greet), idleLook[1] * (1 - greet)]);
     for (const [u, v] of [['uBase', c.base], ['uShade', c.shade], ['uLight', c.light], ['uBack', c.back], ['uPat', c.pat],
       ['uInk', c.ink], ['uRim', c.rim.map(x => x * (1 + 1.6 * (react?.rim ?? 0)))], ['uAccent', c.accent], ['uIris', c.iris], ['uBounce', scene.bounce]]) set(gl, L, u, v);

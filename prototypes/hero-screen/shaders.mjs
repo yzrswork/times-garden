@@ -34,6 +34,7 @@ uniform float uK, uSteps3, uBlink, uTime, uH, uW;
 uniform int uPattern, uCover;
 uniform vec3 uBase, uShade, uLight, uBack, uPat, uInk, uRim, uAccent, uIris, uBounce;
 uniform vec2 uLook;
+uniform float uPupil;       // 瞳の大きさ（1 がいつも。試作11 の反応で縮んだり開いたりする）
 uniform float uFaceK;       // 1: 4回目以降の画面（顔のまわりの斑点を淡く、腹を一段暗く）
 out vec4 o;
 
@@ -258,7 +259,7 @@ void main(){
     vec3 iris = mix(uIris * 1.25, uIris * .55, smoothstep(-r * .64, r * .5, (qe - lk).y));
     vec3 c = mix(sclera, iris, 1. - smoothstep(-aa, aa, di));
     c = mix(c, uIris * 1.6, (1. - smoothstep(-aa, aa, abs(di + r * .05) - r * .04)) * .6);
-    c = mix(c, vec3(.05, .04, .08), 1. - smoothstep(-aa, aa, length(qe - lk * 1.15) - r * .32));
+    c = mix(c, vec3(.05, .04, .08), 1. - smoothstep(-aa, aa, length(qe - lk * 1.15) - r * .32 * uPupil));
     c = mix(c, vec3(1.), 1. - smoothstep(-aa, aa, length(qe - lk - vec2(-.28, -.32) * r) - r * .2));
     c = mix(c, vec3(1.), (1. - smoothstep(-aa, aa, length(qe - lk - vec2(.24, .22) * r) - r * .08)) * .85);
     c = mix(c, uInk, smoothstep(-aa, aa, d + ow * .75));
@@ -415,7 +416,8 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
           vec3 fire = mix(vec3(1., .55, .22), uGlow, .25);
           col = mix(col, fire * 1.35, flame * .9);
           // 横穴の内側を照らす橙のにじみ。6回目（Muse）: 炎は大きくせず、にじみの半径を約1.8倍に
-          col += fire * .26 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (10. - 5. * boost)) * fl * (1. + 1.2 * boost);
+          col += fire * .26 * exp(-length((u - vec2(-.8, .08)) * vec2(1., 1.6)) * (10. - 6.5 * boost)) * fl * (1. + 2. * boost);
+          col += fire * .1 * boost * exp(-length(u - vec2(-.8, .08)) * 2.6);   // 試作11: 触れたときは崖の面まで照らす
         }
       }
     }
