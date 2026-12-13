@@ -66,7 +66,7 @@ const PATTERN = { plain: 0, spots: 1, stripes: 2, bands: 3, glow: 4 };
 const COVER = { bare: 0, scale: 1, fur: 2, shell: 3 };
 
 // entry は engine/traits.mjs の bestiary() の1件、world は { star, gravity }
-export function buildRig(entry, world) {
+export function buildRig(entry, world, { face: faceFirst = false } = {}) {
   const plan = bodyPlan(entry, world);
   const look = entry.look || {};
   const P = palette(world.star);
@@ -91,6 +91,18 @@ export function buildRig(entry, world) {
     back: s.layer === 'back', pts: s.pts, w0: s.w0, w1: s.w1,
   }));
   const eyes = plan.eyes.map(e => [e.x, e.y, e.r, e.kind === 'compound' ? 2 : 1]);
+  // 4回目（faceFirst）: 体節型は、設計図では目が胴の真ん中に付き、頭の節（いちばん前の大きい節）に顔がない。
+  // 見せ方の調整として、頭の節を少し大きくし、目をその前寄りの上へ寄せる。目の数と種類は設計図のまま（Muse の意見）
+  if (faceFirst && plan.form === 'seg' && ellipses.length && eyes.length) {
+    const hd = ellipses[0];
+    hd[2] *= 1.24; hd[3] *= 1.24; hd[0] -= hd[2] * 0.12; hd[1] -= hd[3] * 0.06;
+    const n = eyes.length, rx = hd[2], ry = hd[3];
+    eyes.forEach((e, i) => {
+      e[0] = hd[0] - rx * 0.22 + (n > 1 ? (i - (n - 1) / 2) * rx * 0.5 : 0);
+      e[1] = hd[1] - ry * 0.16 - (n > 2 && (i === 0 || i === n - 1) ? -ry * 0.12 : 0);
+      e[2] = Math.min(e[2] * 1.15, rx * (n > 1 ? 0.3 : 0.44));
+    });
+  }
   // 模様の位置は draw.mjs の patternSVG と同じ決め方（同じ系統なら同じ場所に斑点が出る）
   const spots = look.pattern === 'spots'
     ? Array.from({ length: 9 }, (_, i) => [C0 + wob(plan.id, i) * plan.w * 0.58, C0 + wob(plan.id, i + 20) * plan.h * 0.58, 1.8 + Math.abs(wob(plan.id, i + 40)) * 2.6])
@@ -111,6 +123,11 @@ export function buildRig(entry, world) {
   ellipses.forEach(([x, y, rx, ry]) => { addC(x - rx, y - ry); addC(x + rx, y + ry); });
   polys.filter(p => p.group === 0).forEach(p => p.pts.forEach(([x, y]) => addC(x, y)));
 
+  // 顔の位置（目の平均。目のない型は体の塊の中心）。4回目の画面は、ここを窓の焦点に置く
+  const face = eyes.length
+    ? { cx: eyes.reduce((a, e) => a + e[0], 0) / eyes.length, cy: eyes.reduce((a, e) => a + e[1], 0) / eyes.length }
+    : { cx: (c0 + c1) / 2, cy: (d0 + d1) / 2 };
+
   // 色。影は寒色側へ、光は暖色側へ少しだけ回す（art-bible 4、試作09 の陰影と同じ考え方）
   const rgb = (dl = 0, ds = 0, dh = 0) => hslRGB(c.h + dh, Math.min(100, Math.max(0, c.s + ds)), Math.min(96, Math.max(4, c.l + dl)));
   const formK = { seg: 3.2, bell: 2.4, radial: 2.2, spore: 1.6, blob: 2.6 }[plan.form] ?? 2.4;
@@ -120,6 +137,7 @@ export function buildRig(entry, world) {
     w: plan.w, h: plan.h,
     box: { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 },
     core: { cx: (c0 + c1) / 2, cy: (d0 + d1) / 2, r: Math.max(c1 - c0, d1 - d0) / 2 },
+    face,
     ellipses, polys, membranes, strands, eyes, spots,
     limb: look.limb || 'none',
     pattern: PATTERN[look.pattern] ?? 0,
@@ -138,7 +156,7 @@ export function buildRig(entry, world) {
 // 時刻 t（秒）の姿勢。描く内容は (系統の形質, t) だけで決まる（乱数は使わない）。
 // 揺れは「遅れて追う」: 付け根から先へ、位相を少しずつ遅らせる（art-bible 3 の付属器）。
 export const TEX_W = 128, TEX_H = 8;
-export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4)) {
+export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4), minR = 0) {
   out.fill(0);
   const { cx, cy } = rig.box;
   const bob = Math.sin(t * 0.9) * 1.1, tilt = Math.sin(t * 0.6) * 0.035;
@@ -194,7 +212,8 @@ export function pose(rig, t, out = new Float32Array(TEX_W * TEX_H * 4)) {
         x += (-dy / l) * sw; y += (dx / l) * sw;
       }
       const [px, py] = X(x, y);
-      const r = (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35; // 試作09: 触手は線ではなく塗る帯にする
+      // 試作09: 触手は線ではなく塗る帯にする。4回目: 先の細いところにも最低の太さ（minR、Muse の意見）
+      const r = Math.max(minR, (s.w0 + (s.w1 - s.w0) * (j / Math.max(1, n - 1))) * 0.85 + 0.35);
       put(3, k++, px, py, r, j === 0 ? (s.back ? 2 : 1) : 0);
     }
   });

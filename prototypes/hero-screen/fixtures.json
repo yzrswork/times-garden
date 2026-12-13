@@ -1,0 +1,54 @@
+{
+ "note": "台帳を #312 まで手元で取り込んで計算したときの、いまの主役の惑星の考える生き物（2026-12-13）。毎日の更新は止めたままで、data/ には入れていない（push していない）。本番の画面ではなく、この試作の見比べ専用。",
+ "subjects": [
+  {
+   "key": "c2820",
+   "label": "id 2820 体節型・目1つ・翼2本（#285 に考える生き物、#301 に火と道具の痕跡）",
+   "entry": {
+    "id": 2820,
+    "parent": 2358,
+    "born": 285,
+    "cx": 5,
+    "hab": "land",
+    "look": {
+     "form": "seg",
+     "eyeN": 1,
+     "eyeKind": "lens",
+     "eyeSize": 0.33,
+     "cover": "bare",
+     "limb": "wing",
+     "limbN": 2,
+     "depth": "",
+     "pattern": "spots",
+     "asym": 0,
+     "joint": 0,
+     "drift": -3
+    },
+    "size": 3.720434936,
+    "sizeLabel": "大きい",
+    "sizeStep": 4,
+    "color": {
+     "hue": 197,
+     "light": 0.37
+    },
+    "traits": [
+     "体節型",
+     "レンズの目が1つ",
+     "翼が2本",
+     "斑点"
+    ],
+    "place": "陸",
+    "text": "体節型、レンズの目が1つ、翼が2本、斑点、陸、大きい"
+   },
+   "world": {
+    "star": "blue",
+    "gravity": 1.48
+   },
+   "civ": {
+    "stage": "trace",
+    "from": 301,
+    "dwelling": ""
+   }
+  }
+ ]
+}

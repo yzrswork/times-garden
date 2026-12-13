@@ -275,6 +275,9 @@ uniform vec3 uBg0, uBg1, uGlow, uAccent, uOcean, uShallow, uLand, uLand2, uWater
 uniform sampler2D uCreature;
 uniform vec4 uCreRect;       // 生き物テクスチャの画面上の矩形（CSS px）
 uniform vec4 uShadow;        // 接地影（cx, cy, rx, ry）
+uniform vec2 uFace;          // 顔の位置（窓の座標 u）
+uniform float uFocusK;       // 1: 4回目の画面（窓の中の光と陰りを顔に合わせる、陸の層、手前の影）
+uniform float uFire;         // 1: 主役の系統が文明の「痕跡」（火と道具）の段階。陸の崖のくぼみに小さな火を灯す
 uniform float uDpr;
 out vec4 o;
 
@@ -352,6 +355,84 @@ vec3 planet(vec2 p, vec3 col){
 }
 
 // 観測窓の中: 生き物の住む場所。u は窓の中心からの位置（半径で割ったもの）
+// 葉や海藻の1枚（付け根 b から角度 a の方向へ長さ l、幅 w の、先の細い丸い葉）。負が内側
+float sdBlade(vec2 u, vec2 b, float a, float l, float w){
+  vec2 d = u - b; float c = cos(a), s = sin(a);
+  vec2 q = vec2(c * d.x + s * d.y, -s * d.x + c * d.y);   // q.x: 葉の向き
+  float t = clamp(q.x / l, 0., 1.);
+  float wid = w * (.35 + 1.1 * t * (1. - t) * 2.2) * (1. - t * .55);
+  return (length(vec2((q.x - l * .5) / (l * .5), q.y / max(wid, 1e-3))) - 1.) * min(l * .5, wid);
+}
+
+// 4回目: 陸の遠景と中景（遠い山なみ、左右の崖、崖のくぼみの小さな火）。窓の座標 u で描く
+vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
+  float t = uTime;
+  // 遠景: 地平線の少し上の山なみ。空の色に溶かして、地平線の光を受ける
+  float farY = .31 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .16 - .035 * abs(sin(u.x * 2.7 + uSeed));
+  vec3 farC = mid * .62 + hor * .16;
+  col = mix(col, farC, smoothstep(farY - .004, farY + .004, u.y));
+  col += hor * .12 * exp(-abs(u.y - farY) * 70.) * step(u.y, farY + .01);      // 稜線のふちの光
+  // 近い丘: 地面の少し上に、暗い低い丘を1枚（遠景との明暗の差で奥行きを出す）
+  float nearY = .45 - (fbm2(vec2(u.x * 1.5 + uSeed + 3., 2.)) - .5) * .1;
+  vec3 nearC = mix(uGround, uBg1, .6) * .3;
+  col = mix(col, nearC, smoothstep(nearY - .004, nearY + .004, u.y));
+  col += hor * .1 * exp(-abs(u.y - nearY) * 90.) * step(u.y, nearY + .006);
+  // 中景: 左右の崖。平たい頂、縦の面、横の地層。窓の内側を向く縁に光
+  for (int k = 0; k < 2; k++){
+    float sgn = k == 0 ? -1. : 1.;
+    vec2 c = k == 0 ? vec2(-1.02, .16) : vec2(1.06, .26);
+    vec2 hb = k == 0 ? vec2(.42, .52) : vec2(.34, .44);
+    vec2 q = u - c;
+    q.x += .035 * sin(q.y * 11. + uSeed + float(k)) + .02 * sin(q.y * 23. + float(k) * 3.);   // 縦の面のでこぼこ
+    float d = sdRoundBox(q, hb, .09);
+    if (d < .02){
+      vec3 cliff = mix(mix(uGround, uBg1, .5), mid, .2) * .5;
+      float strata = smoothstep(.35, .5, abs(fract(q.y * 13. + sin(q.x * 6.) * .2) - .5));
+      cliff *= .86 + .14 * strata;
+      float inner = smoothstep(-.12, 0., d) * step(0., -sgn * q.x);              // 窓の内側を向く縁
+      cliff += mix(hor, uGlow, .3) * .3 * inner;
+      cliff = mix(cliff, cliff * 1.25 + hor * .08, smoothstep(.03, 0., abs(q.y + hb.y - .02)) * .7);   // 頂の縁
+      col = mix(col, cliff, 1. - smoothstep(-.004, .004, d));
+      // 崖のくぼみ（暗い横穴）。痕跡の段階なら、奥に小さな火
+      if (k == 0){
+        vec2 cv = (u - vec2(-.8, .18)) / vec2(.075, .05);
+        float cave = length(vec2(cv.x, max(cv.y, 0.) * 1.4 + min(cv.y, 0.)));
+        col = mix(col, uInk * 1.4, (1. - smoothstep(.92, 1.08, cave)) * .9);
+        if (uFire > .5){
+          float fl = .75 + .25 * sin(t * 9.) * sin(t * 5.3 + 1.) + .1 * sin(t * 17.);
+          vec2 fp = (u - vec2(-.8, .2)) / vec2(.03, .045 * fl);
+          float flame = smoothstep(1., .2, length(vec2(fp.x * (1. + fp.y * .6), fp.y)));
+          vec3 fire = mix(vec3(1., .55, .22), uGlow, .25);
+          col = mix(col, fire * 1.35, flame * .9);
+          col += fire * .32 * exp(-length((u - vec2(-.8, .2)) * vec2(1., 1.6)) * 18.) * fl;   // 横穴の内側を照らす
+        }
+      }
+    }
+  }
+  return col;
+}
+
+// 4回目: いちばん手前の影（窓の下の両すみ）。陸は葉、海は海藻。生き物の手前に重ね、縁をやわらかくして奥行きを出す
+vec4 foreground(vec2 u){
+  bool land = uHab > 1.5;
+  float t = uTime, d = 1e3;
+  for (int k = 0; k < 5; k++){
+    float fk = float(k);
+    float side = k < 3 ? -1. : 1.;
+    float j = k < 3 ? fk : fk - 3.;
+    // 付け根は窓の縁のすぐ外（下の両すみ）。窓の中心へ向けて、少し上へ反らせて伸ばす
+    float th = 3.14159 * (k < 3 ? .64 + j * .08 : .34 - j * .09);
+    vec2 b = vec2(cos(th), sin(th)) * 1.06;
+    float a = th + 3.14159 - side * (.12 + j * .1) + sin(t * (land ? .7 : .45) + fk * 1.9) * (land ? .035 : .07);
+    float l = ((land ? .5 : .62) - j * .07) * (k < 3 ? 1. : .85);
+    d = min(d, sdBlade(u, b, a, l, land ? .1 : .06));
+  }
+  vec3 ink = land ? mix(uInk, uBg1, .35) * .9 : mix(uInk, uWater1, .45) * .8;
+  float edge = smoothstep(.006, -.014, d);                                // 縁はやわらかく（手前でぼける）
+  vec3 c = ink + mix(uGlow, uAccent, .4) * .22 * smoothstep(-.016, .002, d);      // 縁にかすかな光（暗い背景から分ける）
+  return vec4(c, edge * .96);
+}
+
 vec3 habitat(vec2 p, vec2 u){
   float t = uTime;
   vec3 col;
@@ -383,6 +464,11 @@ vec3 habitat(vec2 p, vec2 u){
       float tw = .6 + .4 * sin(t * (1. + sh * 2.) + sh * 40.);
       col += uGlow * smoothstep(.16, .0, length(sf - (vec2(hash12(sc + 3.), hash12(sc + 5.)) - .5) * .6)) * tw * .7 * smoothstep(.1, -.6, u.y);
     }
+    // 4回目: 空の上を深く、地平線の光を細く強く（灰色のくすみを減らす）
+    if (uFocusK > .5){
+      col = mix(col * .78, col, smoothstep(-.9, .1, u.y));
+      col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .27) * 13.);
+    }
     // 横に流れる雲（平たい帯。下側が地平線の光を受ける）
     for (int k = 0; k < 2; k++){
       float fk = float(k);
@@ -390,14 +476,16 @@ vec3 habitat(vec2 p, vec2 u){
       float n = fbm2(vec2(u.x * (1.4 + fk * .6) + t * (.01 + fk * .006) + uSeed + fk * 4., fk * 3.));
       float band = smoothstep(.07 + n * .05, .0, abs(u.y - cy - (n - .5) * .12)) * smoothstep(.42, .62, n);
       vec3 cc = mix(mid * 1.25, hor * 1.15, smoothstep(cy - .05, cy + .05, u.y) * .6 + fk * .3);
-      col = mix(col, cc, band * (.55 - fk * .1));
+      col = mix(col, cc, band * (.55 - fk * .1) * (1. - uFocusK * .45));
     }
+    if (uFocusK > .5) col = landLayers(col, u, hor, mid);
   }
   // 主役の背後の淡い光（図と地を分ける）
-  col += uGlow * .13 * exp(-length((u - vec2(0., -.1)) * vec2(1., 1.3)) * 2.6);
+  vec2 lightC = mix(vec2(0., -.1), uFace + vec2(0., .04), uFocusK);
+  col += uGlow * (.13 + .07 * uFocusK * (land ? -.9 : 1.)) * exp(-length((u - lightC) * vec2(1., 1.3)) * (2.6 + uFocusK * .6));
   // 遠景の丸い岩（霞む）。陸では丘を3枚重ね、遠いほど空の色に溶かす（空気遠近）
   float ground = land ? .5 : .56;
-  if (land){
+  if (land && uFocusK < .5){
     for (int k = 0; k < 3; k++){
       float fk = float(k);
       float ridge = ground - .1 + fk * .06 - (fbm2(vec2(u.x * (1.1 + fk * .7) + uSeed + fk * 9., fk)) - .5) * (.26 - fk * .06);
@@ -509,9 +597,12 @@ void main(){
       vec4 cr = texture(uCreature, vec2(cuv.x, 1. - cuv.y));
       h = cr.rgb + h * (1. - cr.a);
     }
+    if (uFocusK > .5){ vec4 fg = foreground(u); h = mix(h, fg.rgb, fg.a); }
     // 窓の内側の陰りと、ガラスの映り込み
     float rl = length(u) / max(uLensOpen, .01);
     h *= 1. - .45 * smoothstep(.62, 1., rl);
+    // 4回目: 顔から離れるほど少し沈める（視線の置き場を顔の1つにする）
+    h *= mix(1., .66 + .34 * exp(-pow(length((u - uFace) * vec2(1., .9)) * 1.25, 2.)), uFocusK);
     float gl = smoothstep(.04, 0., abs(length(u - vec2(-.18, -.22)) - .86)) * smoothstep(.2, -.6, u.x + u.y);
     h += vec3(.9, .95, 1.) * gl * .07;
     col = mix(col, h, 1. - smoothstep(-.8, .8, dL));

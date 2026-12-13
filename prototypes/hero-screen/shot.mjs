@@ -17,6 +17,7 @@ const id = args.find(a => a.startsWith('--id='))?.slice(5);
 const subject = args.find(a => a.startsWith('--subject='))?.slice(10);
 const perf = args.includes('--perf');
 const big = args.includes('--big');
+const extra = args.find(a => a.startsWith('--q='))?.slice(4) ?? '';   // 例: --q=v3 で3回目までの画面
 const TYPES = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png' };
 
 const server = createServer(async (req, res) => {
@@ -37,8 +38,8 @@ const errors = [];
 page.on('console', m => { if ((m.type() === 'error' || m.type() === 'warning') && !/ReadPixels/.test(m.text())) errors.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 
-const q = (id ? `&id=${id}` : '') + (subject ? `&subject=${subject}` : '') + (big ? '&big' : '');
-const tag = (id ? '-' + id : subject ? '-' + subject : '') + (big ? '-big' : '');
+const q = (id ? `&id=${id}` : '') + (subject ? `&subject=${subject}` : '') + (big ? '&big' : '') + (extra ? '&' + extra : '');
+const tag = (id ? '-' + id : subject ? '-' + subject : '') + (big ? '-big' : '') + (extra ? '-' + extra.replace(/[^a-z0-9]+/gi, '') : '');
 for (const t of [0.5, 3, 6]) {
   await page.goto(`${base}/prototypes/hero-screen/index.html?t=${t}${q}`);
   await page.waitForFunction(() => document.body.dataset.frozen === '1' || document.getElementById('err').textContent, null, { timeout: 60000 });

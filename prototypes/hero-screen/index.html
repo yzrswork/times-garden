@@ -54,6 +54,9 @@
     -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
   #habitat { left: 50%; bottom: -10px; transform: translateX(-50%); }
   #lens-id { right: 2px; top: 10%; font-family: var(--mono); letter-spacing: .04em; color: var(--dim); }
+  /* 4回目: 窓を画面の幅いっぱいにし、主役を大きく（Muse 2026-12-13） */
+  body.v4 #lens { top: 40%; width: min(94vw, 420px); }
+  body.v4 #lens-id { top: 4%; right: -2px; }
   .fallback { position: absolute; inset: 12%; border-radius: 50%; overflow: hidden; }
   .fallback svg { width: 100%; height: 100%; }
 

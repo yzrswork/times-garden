@@ -58,7 +58,7 @@ function layoutOf() {
   return {
     view: [vw, vh],
     lens: [lens.left + lens.width / 2, lens.top + lens.height / 2, lens.width / 2 - 6],
-    planet: [vw * 0.84, vh * 0.16, Math.min(vw, 480) * 0.34],
+    planet: document.body.classList.contains('v4') ? [vw * 0.86, vh * 0.135, Math.min(vw, 480) * 0.3] : [vw * 0.84, vh * 0.16, Math.min(vw, 480) * 0.34],
     star: [vw * 0.15, vh * 0.2],
   };
 }
@@ -112,22 +112,34 @@ async function main() {
   const list = bestiary(W);
   const want = Number(q.get('id'));
   let hero = (want && list.find(e => e.id === want)) || pickHero(list);
-  let world = { star: W.star, gravity: W.gravity };
+  let world = { star: W.star, gravity: W.gravity }, fixture = null;
   // ?subject=seg など: 試作09 の subjects.json（実値を固めたもの）から主役を借りる。確かめ専用
   if (q.has('subject')) {
-    const subs = await (await fetch(new URL('../character/subjects.json', import.meta.url))).json();
-    const s = (subs.subjects ?? subs).find(x => x.key === q.get('subject'));
-    if (s) { hero = s.entry; world = { star: s.world.star, gravity: s.world.gravity }; }
+    // 試作09 の subjects.json と、この試作の fixtures.json（手元で先の号まで取り込んだときの主役。push していない）
+    const all = [];
+    for (const f of ['../character/subjects.json', './fixtures.json']) {
+      const j = await (await fetch(new URL(f, import.meta.url))).json();
+      all.push(...(j.subjects ?? j));
+    }
+    const s = all.find(x => x.key === q.get('subject'));
+    if (s) { hero = s.entry; world = { star: s.world.star, gravity: s.world.gravity }; fixture = s; }
   }
   if (!hero) throw new Error('いま生きている系統がない');
   fillUI(W, snapshots, hero);
+  if (fixture?.entry && fixture.key?.startsWith('c')) $('#hero-meta').textContent = `#${hero.born} に分かれた（#312 まで手元で取り込んだときの主役）`;
   document.body.classList.add('ready');
 
-  const rig = buildRig(hero, world);
+  // 既定は4回目（v4）。?v3 で3回目までの画面、?v3&big で3回目の「主役を大きくした見比べ用」
+  const mode = q.has('v3') ? (q.has('big') ? 'v3big' : 'v3') : 'v4';
+  document.body.classList.add(mode === 'v4' ? 'v4' : 'v3');
+  const rig = buildRig(hero, world, { face: mode === 'v4' });
   const scene = sceneOf(W, hero);
+  // 主役の系統の文明が「痕跡」（火と道具）の段階なら、崖のくぼみに火を灯す（4回目の陸の場面）
+  const civ = fixture?.civ ?? (W.civs ?? []).find(c => c.id === hero.id);
+  scene.fire = civ?.stage === 'trace';
   const canvas = $('#gl');
   let r;
-  try { r = createRenderer(canvas, { rig, scene, big: q.has('big') }); }  // ?big: 主役を大きくした見比べ用（Muse の意見、2026-12-11）
+  try { r = createRenderer(canvas, { rig, scene, mode }); }
   catch (e) { // WebGL2 が無い端末: 本番の図鑑カードの絵を窓に置く
     console.warn(e);
     $('#lens').insertAdjacentHTML('afterbegin', `<div class="fallback">${creatureSVG(hero, world, { size: 300 })}</div>`);
