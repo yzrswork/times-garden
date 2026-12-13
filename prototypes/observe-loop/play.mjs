@@ -152,8 +152,10 @@ async function main() {
     const env = tap.mood === 'away' ? 0 : Math.sin(Math.min(1, Math.max(0, db) / 1.3) * Math.PI) * w;
     const limbs = wing ? (env ? { flap: env * 0.7, ft: Math.max(0, db) } : null)
       : ctx.rig.strands.length ? { reach: [toward[0] * 9 * env, toward[1] * 9 * env], ft: Math.max(0, db) } : null;
+    // 海では、触れた点から水の波紋が広がる（Muse 15:20 の提案）
+    const ripple = hero.place !== '陸' && tap.u ? [tap.u[0], tap.u[1], dt, 1] : null;
     return { look, shift: [toward[0] * lean, toward[1] * lean * 0.5], pop: spring(db - 0.1, 0.015 * w, 9, 3) * (db > 0.1 ? 1 : 0), fire, limbs,
-      pupil: 1 + 0.15 * env };   // 気になるものを見るときは、瞳が少し開く
+      pupil: 1 + 0.15 * env, ripple };   // 気になるものを見るときは、瞳が少し開く
   }
 
   function regionAt(x, y) {
@@ -173,7 +175,7 @@ async function main() {
     const u = [(x - m.lens[0]) / m.R, (y - m.lens[1]) / m.R];
     const fire = ctx.scene.fire && hero.place === '陸' && Math.hypot(u[0] + 0.8, u[1] - 0.08) < 0.16;
     const spot = fire ? 'fire' : u[1] > 0.33 ? 'ground' : u[1] < -0.12 ? 'sky' : 'any';
-    return { region: 'around', dir, spot };
+    return { region: 'around', dir, spot, u };
   }
 
   const REG_JA = { eye: '目', body: '体', around: 'まわり' };
@@ -212,7 +214,7 @@ async function main() {
 
   function onTap(e) {
     const x = e.clientX, y = e.clientY;
-    const { region, dir, spot } = regionAt(x, y);
+    const { region, dir, spot, u } = regionAt(x, y);
     const t = now();
     if (region === 'body') { habitN = habitN * Math.exp(-(t - habitT) / 40) + 1; habitT = t; }
     // ゆらぎ: 触れた回数と系統の番号から決める（乱数は使わない）。5回に1回ほど小さく、7回に1回ほどそっぽを向く
@@ -220,7 +222,7 @@ async function main() {
     const r1 = h01(hero.id * 7919 + nTap), r2 = h01(hero.id * 104729 + nTap * 31), r3 = h01(nTap * 2654435761 + hero.id);
     const rapid = t - lastTapT < 0.7; lastTapT = t;
     const mood = rapid ? 'small' : region !== 'body' && r1 < 0.14 ? 'away' : r1 < 0.34 ? 'small' : 'normal';
-    tap = { t, region, dir, spot, habit: region === 'body' ? habitK() : 1, lag: 0.1 + r2 * 0.2, blinks: mood === 'small' ? 1 : 1 + Math.floor(r3 * 3),
+    tap = { t, region, dir, spot, u, habit: region === 'body' ? habitK() : 1, lag: 0.1 + r2 * 0.2, blinks: mood === 'small' ? 1 : 1 + Math.floor(r3 * 3),
       mood, weak: rapid ? 0.35 : mood === 'small' ? 0.55 : 1 };
     const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
     const lb = lens.getBoundingClientRect();

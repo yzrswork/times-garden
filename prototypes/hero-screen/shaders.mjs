@@ -284,6 +284,7 @@ uniform vec4 uCreRect;       // 生き物テクスチャの画面上の矩形（
 uniform vec4 uShadow;        // 接地影（cx, cy, rx, ry）
 uniform vec2 uFace;          // 顔の位置（窓の座標 u）
 uniform float uFocusK;       // 1: 4回目の画面（窓の中の光と陰りを顔に合わせる、陸の層、手前の影）
+uniform vec4 uRipple;        // 試作11: 触れた点の波紋（窓の座標 x, y、触れてからの秒、強さ）。強さ 0 なら描かない
 uniform float uFire;         // 1: 主役の系統が文明の「痕跡」（火と道具）の段階。陸の崖のくぼみに小さな火を灯す
 uniform float uDpr;
 out vec4 o;
@@ -610,6 +611,17 @@ void main(){
   vec2 u = (p - lc) / max(uLens.z, 1.);
   if (dL < 2.){
     vec3 h = habitat(p, u);
+    // 試作11: 海で、まわりに触れた点から広がる波紋（3つの輪。広がりながら薄れる）。生き物より奥
+    if (uRipple.w > 0.){
+      float rr = length((u - uRipple.xy) * vec2(1., 1.6)), age = uRipple.z;
+      for (int k = 0; k < 3; k++){
+        float a2 = age - float(k) * .22;
+        if (a2 > 0.){
+          float ring = exp(-pow((rr - a2 * .3) / (.012 + a2 * .018), 2.));
+          h += mix(uGlow, uWater1, .3) * ring * uRipple.w * .7 * exp(-a2 * 1.4);
+        }
+      }
+    }
     // 生き物（乗算済みアルファ）
     vec2 cuv = (p - uCreRect.xy) / uCreRect.zw;
     if (all(greaterThanEqual(cuv, vec2(0.))) && all(lessThanEqual(cuv, vec2(1.)))){

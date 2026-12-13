@@ -86,7 +86,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
   // react（試作11 の観察→反応→記録から使う。無ければいつもの姿）:
   //   { look: [x, y] 目の向き（-1〜1）, blink: 0〜1, pop: 大きさの増減（0.05 で5%大きく）, rim: 縁の光の増し（0〜1）, shift: [x, y] CSS px,
 //     fire: 崖の火の明るさの増し（0〜1。火のある場面だけ）, limbs: rig.mjs の pose の act（羽ばたき、触手を縮める、伸ばす）,
-//     pupil: 瞳の大きさ（1 がいつも） }
+//     pupil: 瞳の大きさ（1 がいつも）, ripple: [x, y, 秒, 強さ] 窓の座標の波紋 }
   let map = null;
   function frame(t, lensOpen = 1, react = null) {
     const { view, lens, planet, star } = layout;
@@ -155,7 +155,7 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     const faceP = [focus[0] + (rig.face.cx - ctr.cx) * ppuA, focus[1] + (rig.face.cy - ctr.cy) * ppuA];
     // 画面の位置と設計図の位置の対応（触った場所の判定に使う）
     map = { faceP, focus, ctr, ppuA, R, lens, coreR: rig.core.r * ppuA, coreP: [focus[0] + (rig.core.cx - ctr.cx) * ppuA, focus[1] + (rig.core.cy - ctr.cy) * ppuA] };
-    set(gl, S, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]); set(gl, S, 'uFocusK', v4 ? 1 : 0); set(gl, S, 'uFire', scene.fire ? 1 + (react?.fire ?? 0) : 0);
+    set(gl, S, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]); set(gl, S, 'uFocusK', v4 ? 1 : 0); set(gl, S, 'uFire', scene.fire ? 1 + (react?.fire ?? 0) : 0); set(gl, S, 'uRipple', react?.ripple ?? [0, 0, 0, 0]);
     // 接地影: 体の底（外接の箱の下端）の真下の地面。浮く種は広く薄く、上下の揺れで大きさが変わる
     const bottom = focus[1] + (rig.box.y1 - ctr.cy) * ppuA;
     const groundY = lens[1] + R * (scene.hab > 1.5 ? (v4 ? 0.39 : 0.62) : 0.68);
