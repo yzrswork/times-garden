@@ -221,7 +221,8 @@ async function main() {
     nTap++;
     const r1 = h01(hero.id * 7919 + nTap), r2 = h01(hero.id * 104729 + nTap * 31), r3 = h01(nTap * 2654435761 + hero.id);
     const rapid = t - lastTapT < 0.7; lastTapT = t;
-    const mood = rapid ? 'small' : region !== 'body' && r1 < 0.14 ? 'away' : r1 < 0.34 ? 'small' : 'normal';
+    // 最初の1回（その日の出会い）は、いつもふつうに応える
+    const mood = nTap === 1 ? 'normal' : rapid ? 'small' : region !== 'body' && r1 < 0.14 ? 'away' : r1 < 0.34 ? 'small' : 'normal';
     tap = { t, region, dir, spot, u, habit: region === 'body' ? habitK() : 1, lag: 0.1 + r2 * 0.2, blinks: mood === 'small' ? 1 : 1 + Math.floor(r3 * 3),
       mood, weak: rapid ? 0.35 : mood === 'small' ? 0.55 : 1 };
     const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
