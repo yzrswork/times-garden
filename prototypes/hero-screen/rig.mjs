@@ -153,6 +153,36 @@ export function buildRig(entry, world, { face: faceFirst = false } = {}) {
     spine = true;
   }
 
+  // 10回目（Muse 15:52 の資料3「模様は乱数の配置ではなく生成の規則で」）: 4回目以降の画面の斑点を、体の形から決まる規則で置き直す。
+  //   体節型: 胴の節ごとに背中へ1つ（節の大きさに比例）、系統によっては腹側にも小さく1つおき。
+  //   放射型: 腕の付け根の内側に1つずつ（放射相称）。目のある系統は顔の側（上半分）と目の近くには置かない。
+  //   ほかの型はいままでどおり。図鑑の小さな絵（draw.mjs）とは置き場所が変わる（4回目以降の画面だけの変更）
+  if (faceFirst && look.pattern === 'spots' && ellipses.length) {
+    if (plan.form === 'seg' && ellipses.length > 2) {
+      const belly = wob(plan.id, 61) > 0;
+      spots.length = 0;
+      ellipses.forEach(([x, y, rx, ry], i) => {
+        if (i < 2) return;
+        spots.push([x + rx * 0.08, y - ry * 0.45, ry * 0.36]);
+        if (belly && i % 2 === 0) spots.push([x - rx * 0.38, y + ry * 0.22, ry * 0.2]);
+      });
+    } else if (plan.form === 'radial' && polys.some(p => p.arm >= 0)) {
+      const [bx, by, brx, bry] = ellipses[0];
+      const ang = polys.filter(p => p.arm >= 0).map(p => {
+        const cx = p.pts.reduce((a, q) => a + q[0], 0) / p.pts.length, cy = p.pts.reduce((a, q) => a + q[1], 0) / p.pts.length;
+        return Math.atan2(cy - by, cx - bx);
+      }).sort((a, b) => a - b);
+      spots.length = 0;
+      // 腕の付け根の内側に1つずつ。目のある系統は顔の側（上半分）に置かない（額の斑点が3つ目の目に、真ん中の斑点が口に見えた）
+      ang.forEach(a => {
+        const sx = bx + Math.cos(a) * brx * 0.62, sy = by + Math.sin(a) * bry * 0.58;
+        if (eyes.length && sy < by + bry * 0.05) return;
+        if (eyes.some(e => Math.hypot(e[0] - sx, e[1] - sy) < brx * 0.32)) return;
+        spots.push([sx, sy, bry * 0.22]);
+      });
+    }
+  }
+
   // 外接の箱（揺れの余白を足す）。画面ではこの箱の中心を観測窓の中心に置く
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   const add = (x, y, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
