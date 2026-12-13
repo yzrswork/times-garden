@@ -109,7 +109,13 @@ async function main() {
   const shown = () => notes.filter(n => st.seen.has(n.key)).length;
   count.textContent = `${shown()}/${total}`;
   if (shown() > 0) $('#hint').classList.add('gone');
-  if (shown() === total) btn.classList.add('done');
+  // そろった印（Muse 15:52「祝祭より、記録が閉じた感じ。系統の名前の横に小さな印、ノートの末尾に号と一言」）
+  const issueNo = ctx.snapshots?.at(-1)?.issueNo;
+  function markClosed() {
+    btn.classList.add('done');
+    if (!$('#closed-mark')) $('#hero-sub').after(Object.assign(document.createElement('span'), { id: 'closed-mark', textContent: issueNo != null ? `記録済み #${issueNo}` : '記録済み' }));
+  }
+  if (shown() === total) markClosed();
 
   // 反応: 触った時刻と場所と種類
   let tap = null;
@@ -225,7 +231,7 @@ async function main() {
       //   ごほうびではなく区切り。次に何かが見えるのは号が進んだとき（毎日来させる仕組みにはしない）
       if (shown() === total) {
         p.append(Object.assign(document.createElement('span'), { className: 'done', textContent: 'この号で見えることは、これですべて記録した。号が進むと、また何かが変わる' }));
-        toast.classList.add('long'); btn.classList.add('done');
+        toast.classList.add('long'); markClosed();
         if (ctx.rig.eyes.length) setTimeout(() => {
           tap = { t: now(), region: 'eye', dir: [0, 0], spot: 'any', u: [0, 0], habit: 1, lag: 0.35, blinks: 1, mood: 'normal', weak: 1, done: true };
         }, 900);
@@ -292,6 +298,7 @@ async function main() {
           : `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
       }
     }
+    if (shown() === total) row(issueNo != null ? `#${issueNo}` : '', 'closed', body => { body.textContent = 'この号で見えることを、すべて記録した。次に何かが見えるのは、号が進んだとき'; });
     for (const n of locked) row('予告', 'locked future', body => { body.textContent = `${n.text}（${n.when}）`; });
   }
   btn.addEventListener('click', () => { fillSheet(); sheet.classList.add('open'); });

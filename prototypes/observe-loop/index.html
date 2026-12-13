@@ -149,6 +149,9 @@
   /* そろったときの一言と、長めに残す札、光るボタン */
   #toast .done { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: .7rem; color: var(--glow); letter-spacing: .04em; }
   #toast.show.long { animation-duration: 5s; }
+  #closed-mark { margin-left: 8px; font-size: .56rem; letter-spacing: .08em; color: var(--glow); opacity: .75; font-family: var(--mono);
+    border: 1px solid color-mix(in oklab, var(--glow) 35%, transparent); border-radius: 3px; padding: 0 5px; vertical-align: middle; white-space: nowrap; }
+  #sheet li.closed { color: var(--glow); }
   #note-btn.done { border-color: color-mix(in oklab, var(--glow) 70%, transparent); box-shadow: 0 0 14px color-mix(in oklab, var(--glow) 30%, transparent); }
   /* 名札の中の「観察ノート n/N」。増えるときに数字がはねる */
   .plate .top { position: relative; }
