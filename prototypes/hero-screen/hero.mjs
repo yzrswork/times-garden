@@ -52,12 +52,34 @@ function sceneOf(W, hero) {
   };
 }
 
+// 背の低い画面（Safari の上下の帯が出ているスマホなど）では、幅で決めた窓が上の計器や名札とぶつかる
+// （2026-12-13 Owner の実機 iPhone 375×667 で発覚。確かめは fit.mjs）。
+// 窓が計器と名札のあいだに収まっていれば、いままでどおり。収まらなければ窓を縮め、
+// 縮める幅が大きい（85% 未満になる）ときは「最近の出来事」を畳んで名札を下げ、窓に場所を譲る。
+function fitLens() {
+  const ui = $('.ui'), lens = $('#lens'), hud = $('.hud'), plate = $('.plate'), b = document.body;
+  b.classList.remove('short', 'fit');
+  ui.style.removeProperty('--lens-cy'); ui.style.removeProperty('--lens-d');
+  // offsetTop は入場の動き（transform）に左右されない。窓は translate(-50%, -50%) なので offsetTop が中心
+  const room = () => [hud.offsetTop + hud.offsetHeight + 2, plate.offsetTop - 14];   // 下は住む場所の札（窓の下に 10px はみ出す）のぶん
+  const d0 = lens.offsetWidth, cy0 = lens.offsetTop;
+  let [top, bot] = room();
+  if (cy0 - d0 / 2 >= top && cy0 + d0 / 2 <= bot) return;
+  if (bot - top < d0 * 0.85) { b.classList.add('short'); [top, bot] = room(); }
+  b.classList.add('fit');
+  ui.style.setProperty('--lens-d', `${Math.round(Math.max(120, Math.min(d0, bot - top)))}px`);
+  ui.style.setProperty('--lens-cy', `${Math.round((top + bot) / 2)}px`);
+}
+
 function layoutOf() {
+  fitLens();
   const lens = $('#lens').getBoundingClientRect();
-  const vw = innerWidth, vh = innerHeight;
+  // 描く大きさは canvas の表示の箱から取る（innerHeight と箱の高さがずれると、絵が縦に伸びる）
+  const cv = $('#gl').getBoundingClientRect();
+  const vw = cv.width || innerWidth, vh = cv.height || innerHeight;
   return {
     view: [vw, vh],
-    lens: [lens.left + lens.width / 2, lens.top + lens.height / 2, lens.width / 2 - 6],
+    lens: [lens.left - cv.left + lens.width / 2, lens.top - cv.top + lens.height / 2, lens.width / 2 - 6],
     planet: document.body.classList.contains('v4') ? [vw * 0.86, vh * 0.135, Math.min(vw, 480) * 0.3] : [vw * 0.84, vh * 0.16, Math.min(vw, 480) * 0.34],
     star: [vw * 0.15, vh * 0.2],
   };
@@ -145,6 +167,7 @@ export async function setup() {
   try { r = createRenderer(canvas, { rig, scene, mode, pull: q.has('pull') ? Number(q.get('pull')) : 0.94 }); }
   catch (e) { // WebGL2 が無い端末: 本番の図鑑カードの絵を窓に置く
     console.warn(e);
+    fitLens(); addEventListener('resize', fitLens);
     $('#lens').insertAdjacentHTML('afterbegin', `<div class="fallback">${creatureSVG(hero, world, { size: 300 })}</div>`);
     return null;
   }

@@ -11,7 +11,8 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
     font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; font-feature-settings: "palt"; }
-  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  /* 描画の canvas は画面の箱に合わせる（100vh は iOS の Safari で見えている高さより大きく、絵が縦に伸びた。fit.mjs） */
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   .ui { position: fixed; inset: 0; max-width: 480px; margin: 0 auto; pointer-events: none; }
   .ui > * { pointer-events: auto; }
 
@@ -46,7 +47,7 @@
   .era::before { content: ""; width: 6px; height: 6px; transform: rotate(45deg); background: var(--glow); box-shadow: 0 0 6px var(--glow); }
 
   /* 観測窓: 絵はシェーダーが描き、ここは目盛りと札だけ */
-  #lens { position: absolute; left: 50%; top: 44%; width: min(80vw, 344px); aspect-ratio: 1; transform: translate(-50%, -50%); }
+  #lens { position: absolute; left: 50%; top: var(--lens-cy, 44%); width: var(--lens-d, min(80vw, 344px)); aspect-ratio: 1; transform: translate(-50%, -50%); }
   #lens svg.ticks { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); overflow: visible; }
   .spin { transform-origin: 0 0; animation: spin 90s linear infinite; }
   .lens-tag { position: absolute; font-size: .6rem; letter-spacing: .12em; color: var(--glow); padding: 2px 8px;
@@ -55,7 +56,10 @@
   #habitat { left: 50%; bottom: -10px; transform: translateX(-50%); }
   #lens-id { right: 2px; top: 10%; font-family: var(--mono); letter-spacing: .04em; color: var(--dim); }
   /* 4回目: 窓を画面の幅いっぱいにし、主役を大きく（Muse 2026-12-13） */
-  body.v4 #lens { top: 40%; width: min(94vw, 420px); }
+  body.v4 #lens { top: var(--lens-cy, 40%); width: var(--lens-d, min(94vw, 420px)); }
+  /* 背の低い画面（hero.mjs の fitLens）: 窓を計器と名札のあいだに収める。足りなければ「最近の出来事」を畳んで名札を下げる */
+  body.short .news { display: none; }
+  body.short .plate { bottom: calc(74px + env(safe-area-inset-bottom)); }
   body.v4 #lens-id { top: 4%; right: -2px; }
   .fallback { position: absolute; inset: 12%; border-radius: 50%; overflow: hidden; }
   .fallback svg { width: 100%; height: 100%; }
@@ -178,6 +182,9 @@
   #hint { position: absolute; left: 50%; top: calc(40% + min(47vw, 210px) + 18px); transform: translateX(-50%); font-size: .62rem; letter-spacing: .14em;
     color: var(--dim); white-space: nowrap; pointer-events: none; animation: fade .8s ease 1.6s both, breathe 2.6s ease-in-out 2.4s infinite; opacity: 0; }
   #hint.gone { display: none; }
+  /* 窓を背の低い画面に合わせて縮めたとき: 札は窓のすぐ下から名札の上へ、案内は窓の中の下のほうへ */
+  body.fit #toast { top: calc(var(--lens-cy) + var(--lens-d) / 2 + 4px); }
+  body.fit #hint { top: calc(var(--lens-cy) + var(--lens-d) / 2 - 34px); }
   @keyframes breathe { 50% { opacity: .45; } }
 </style>
 </head>
