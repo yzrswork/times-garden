@@ -378,7 +378,7 @@ float sdBlade(vec2 u, vec2 b, float a, float l, float w){
 vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
   float t = uTime;
   // 遠景: 地平線の少し上の山なみ。空の色に溶かして、地平線の光を受ける
-  float farY = .17 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .16 - .035 * abs(sin(u.x * 2.7 + uSeed));
+  float farY = .11 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .2 - .045 * abs(sin(u.x * 2.7 + uSeed));
   vec3 farC = mid * .62 + hor * .16;
   col = mix(col, farC, smoothstep(farY - .004, farY + .004, u.y));
   col += hor * .12 * exp(-abs(u.y - farY) * 70.) * step(u.y, farY + .01);      // 稜線のふちの光
@@ -481,7 +481,7 @@ vec3 habitat(vec2 p, vec2 u){
     // 4回目: 空の上を深く、地平線の光を細く強く（灰色のくすみを減らす）
     if (uFocusK > .5){
       col = mix(col * .78, col, smoothstep(-.9, .1, u.y));
-      col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .13) * 13.);
+      col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .07) * 13.);   // 7回目: 地平線の光を少し上へ（遠い山なみを光を背にしたシルエットにする）
     }
     // 横に流れる雲（平たい帯。下側が地平線の光を受ける）
     for (int k = 0; k < 2; k++){
