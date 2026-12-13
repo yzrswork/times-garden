@@ -148,6 +148,10 @@
   #toast .k .new { color: #10161e; background: var(--glow); padding: 0 6px; border-radius: 3px; letter-spacing: .1em; font-weight: 700; }
   #toast p { margin: 0; font-size: .8rem; line-height: 1.55; }
   #toast .earth { display: block; margin-top: 4px; font-size: .66rem; color: var(--dim); line-height: 1.5; }
+  /* そろったときの一言と、長めに残す札、光るボタン */
+  #toast .done { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: .7rem; color: var(--glow); letter-spacing: .04em; }
+  #toast.show.long { animation-duration: 5s; }
+  #note-btn.done { border-color: color-mix(in oklab, var(--glow) 70%, transparent); box-shadow: 0 0 14px color-mix(in oklab, var(--glow) 30%, transparent); }
   /* 名札の中の「観察ノート n/N」。増えるときに数字がはねる */
   .plate .top { position: relative; }
   .plate #hero-meta { padding-right: 118px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

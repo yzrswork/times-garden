@@ -109,6 +109,7 @@ async function main() {
   const shown = () => notes.filter(n => st.seen.has(n.key)).length;
   count.textContent = `${shown()}/${total}`;
   if (shown() > 0) $('#hint').classList.add('gone');
+  if (shown() === total) btn.classList.add('done');
 
   // 反応: 触った時刻と場所と種類
   let tap = null;
@@ -147,7 +148,9 @@ async function main() {
       for (let i = 1; i < tap.blinks; i++) bl = Math.max(bl, b(0.1 + i * 0.3));
       const back = db > 0.2 && tap.mood !== 'away';                 // まばたきのあと、こちらを見返す
       const eyeLook = back ? [look[0] * (1 - lookMix), look[1] * (1 - lookMix)] : look;
-      const pupil = db < 0.2 ? 1 - 0.3 * Math.min(1, dt / 0.08) * w : 1 + (back ? 0.32 * w * Math.exp(-(db - 0.2) * 1.2) : 0);
+      // そろったときの見返し（tap.done）は驚かない: 瞳は縮めず、まばたきのあと、いつもより大きく開いて長くこちらを見る
+      const pupil = tap.done ? 1 + (back ? 0.42 * Math.exp(-(db - 0.2) * 0.8) : 0)
+        : db < 0.2 ? 1 - 0.3 * Math.min(1, dt / 0.08) * w : 1 + (back ? 0.32 * w * Math.exp(-(db - 0.2) * 1.2) : 0);
       return { look: eyeLook, blink: bl, pupil, pop: spring(db, 0.035 * w, 12, 4.5) * on };
     }
     if (tap.region === 'body') {
@@ -212,6 +215,15 @@ async function main() {
       if (n.earth) p.append(Object.assign(document.createElement('span'), { className: 'earth', textContent: '地球では: ' + n.earth }));
       count.textContent = `${shown()}/${total}`;
       count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
+      // そろった瞬間（6回目）: いまの号で見えることを全部記録したら、札に一言足し、主役がゆっくりまばたきしてこちらを見返す。
+      //   ごほうびではなく区切り。次に何かが見えるのは号が進んだとき（毎日来させる仕組みにはしない）
+      if (shown() === total) {
+        p.append(Object.assign(document.createElement('span'), { className: 'done', textContent: 'この号で見えることは、これですべて記録した。号が進むと、また何かが変わる' }));
+        toast.classList.add('long'); btn.classList.add('done');
+        if (ctx.rig.eyes.length) setTimeout(() => {
+          tap = { t: now(), region: 'eye', dir: [0, 0], spot: 'any', u: [0, 0], habit: 1, lag: 0.35, blinks: 1, mood: 'normal', weak: 1, done: true };
+        }, 900);
+      }
     } else {
       const left = notes.filter(x => !st.seen.has(x.key));
       const where = region === 'around' && SPOT_JA[spot] ? SPOT_JA[spot] : REG_JA[region];
@@ -223,6 +235,7 @@ async function main() {
         ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${left.length}つある（たとえば${hint}）`
         : 'いま見えることは、すべて記録した。号が進むと、また新しいことが見えてくる';
     }
+    if (!n || shown() < total) toast.classList.remove('long');
     toast.classList.remove('show'); void toast.offsetWidth; toast.classList.add('show');
     if (sheet.classList.contains('open')) fillSheet();
   }
@@ -253,7 +266,8 @@ async function main() {
 
   function fillSheet() {
     const ol = sheet.querySelector('ol'); ol.textContent = '';
-    sheet.querySelector('.sub').textContent = `${hero.traits[0]}の系統（図鑑 No.${hero.id}）・記録 ${shown()}/${total}。触れた場所で、記録されることが変わる`;
+    sheet.querySelector('.sub').textContent = `${hero.traits[0]}の系統（図鑑 No.${hero.id}）・記録 ${shown()}/${total}。`
+      + (shown() === total ? 'この号で見えることは、すべて記録した' : '触れた場所と、触れずに見ていた時間で、記録されることが変わる');
     // 場所ごとにまとめる。記録した行を並べ、まだの行は「あと N つ」の1行にまとめる（同じ空行を並べない）
     const row = (tag, cls, fill) => {
       const li = document.createElement('li'); if (cls) li.className = cls;
@@ -318,7 +332,7 @@ async function main() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  window.__tg = { get map() { return r.map; }, get tap() { return tap; } };   // 撮影用: 顔と体の画面上の位置、いまの反応
+  window.__tg = { get map() { return r.map; }, get tap() { return tap; }, keys: notes.map(n => n.key), storeKey: `tg-observe:${ctx.W.planetNo}:${hero.id}` };   // 撮影用: 顔と体の画面上の位置、いまの反応
   document.body.dataset.ready = '1';
 }
 
