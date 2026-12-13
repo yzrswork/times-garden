@@ -136,7 +136,8 @@
     border: 2px solid var(--glow); box-shadow: 0 0 12px var(--accent); animation: ripple .7s cubic-bezier(.2,.8,.3,1) forwards; }
   @keyframes ripple { from { transform: scale(.4); opacity: .95; } to { transform: scale(5.5); opacity: 0; } }
   /* 記録の札: 窓の下からはね上がって、少しとどまって消える */
-  #toast { position: absolute; left: 22px; right: 22px; bottom: calc(272px + env(safe-area-inset-bottom)); z-index: 5;
+  /* 札の上端を固定し、長い札（地球の例つき）は下の名札へ向けて伸ばす。上へ伸びると窓の中の主役の足元にかぶる */
+  #toast { position: absolute; left: 22px; right: 22px; top: calc(100% - 350px - env(safe-area-inset-bottom)); z-index: 5;
     padding: 9px 13px 10px; border-radius: 8px; background: rgba(6, 12, 20, .82); border: 1px solid var(--line);
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 18px color-mix(in oklab, var(--accent) 22%, transparent);
     opacity: 0; transform: translateY(14px) scale(.96); pointer-events: none; }
