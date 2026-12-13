@@ -117,6 +117,8 @@ async function main() {
   const now = () => (performance.now() - t0) / 1000;
   const shellK = hero.look?.cover === 'shell' ? 1.5 : 1;
   const wing = hero.look?.limb === 'wing';
+  // 8回目（Muse 15:36「2388 は目が2つとも小さく、見返しの読みが弱い」）: 小さい目は見返しの瞳をもっと大きく開く
+  const smallEye = (hero.look?.eyeSize ?? 0.3) < 0.3 ? 1.7 : 1;
   // 慣れ: 体に触れた回数を、触れない時間で減らしながら数える（40秒で約1/e）。身のすくめ方は回数とともに弱まる
   let habitN = 0, habitT = 0, nTap = 0, lastTapT = -9, lastRecT = -9;
   const TAP_LIFE = 5.5;   // 触れてからの反応（余韻を含む）の長さ。その間は待機のしぐさが出ない
@@ -152,7 +154,7 @@ async function main() {
       const eyeLook = back ? [look[0] * (1 - lookMix), look[1] * (1 - lookMix)] : look;
       // そろったときの見返し（tap.done）は驚かない: 瞳は縮めず、まばたきのあと、いつもより大きく開いて長くこちらを見る
       const pupil = tap.done ? 1 + (back ? 0.42 * Math.exp(-(db - 0.2) * 0.8) : 0)
-        : db < 0.2 ? 1 - 0.3 * Math.min(1, dt / 0.08) * w : 1 + (back ? 0.32 * w * Math.exp(-(db - 0.2) * 1.2) : 0);
+        : db < 0.2 ? 1 - 0.3 * Math.min(1, dt / 0.08) * w : 1 + (back ? 0.32 * smallEye * w * Math.exp(-(db - 0.2) * 1.2) : 0);
       return { look: eyeLook, blink: bl, pupil, pop: spring(db, 0.035 * w, 12, 4.5) * on };
     }
     if (tap.region === 'body') {
@@ -326,13 +328,14 @@ async function main() {
   let prev = performance.now();
   const loop = nowMs => {
     const t = (nowMs - t0) / 1000;
-    r.frame(t, ease(Math.max(0, (t - openAt) / openDur)), react(t));
+    // 解像度を下げる（canvas を作り直すと中身が消える）のは、描く前に。描いたあとだと、そのコマは窓が真っ黒になる
     r.adapt(nowMs - prev); prev = nowMs;
+    r.frame(t, ease(Math.max(0, (t - openAt) / openDur)), react(t));
     watch(t);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  window.__tg = { get map() { return r.map; }, get tap() { return tap; }, keys: notes.map(n => n.key), storeKey: `tg-observe:${ctx.W.planetNo}:${hero.id}` };   // 撮影用: 顔と体の画面上の位置、いまの反応
+  window.__tg = { get map() { return r.map; }, get tap() { return tap; }, get scale() { return r.scale; }, keys: notes.map(n => n.key), storeKey: `tg-observe:${ctx.W.planetNo}:${hero.id}` };   // 撮影用: 顔と体の画面上の位置、いまの反応
   document.body.dataset.ready = '1';
 }
 

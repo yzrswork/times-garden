@@ -171,9 +171,9 @@ async function main() {
   let prev = t0, acc = [], last = t0;
   const loop = now => {
     const t = (now - t0) / 1000;
-    r.frame(t, ease(Math.max(0, (t - openAt) / openDur)));
     const dt = now - prev; prev = now;
-    r.adapt(dt);
+    r.adapt(dt);   // 解像度を下げる（canvas を作り直すと中身が消える）のは、描く前に。描いたあとだと、そのコマは窓が真っ黒になる
+    r.frame(t, ease(Math.max(0, (t - openAt) / openDur)));
     if (dbg) {
       acc.push(dt);
       if (now - last > 500) { const s = [...acc].sort((a, b) => a - b); dbg.textContent = `${s[s.length >> 1].toFixed(1)}ms・解像度 x${r.scale}`; acc = []; last = now; }
