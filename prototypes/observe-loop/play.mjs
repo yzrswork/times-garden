@@ -12,9 +12,9 @@ const $ = s => document.querySelector(s);
 const q = new URLSearchParams(location.search);
 
 const FORM = {
-  seg: { ja: '体節型', note: '丸い節が前から後ろへ細くなる体', earth: '地球の甲殻類では、カニの形が少なくとも5回、別々に生まれた（Keiler ほか 2017）。' },
-  radial: { ja: '放射腕', note: '中央の塊から腕が放射状に出る体', earth: '地球のヒトデやクモヒトデも、中心から腕が出る体のつくり（五放射相称）を持つ。' },
-  bell: { ja: '傘型', note: '波打つ縁のドームの体', earth: '地球のクラゲも、傘を縮めて水を押し出して進む。' },
+  seg: { ja: '体節型', note: '丸い節が前から後ろへ細くなる体', earth: '甲殻類では、カニの形が少なくとも5回、別々に生まれた（Keiler ほか 2017）。' },
+  radial: { ja: '放射腕', note: '中央の塊から腕が放射状に出る体', earth: 'ヒトデやクモヒトデも、中心から腕が出る体のつくり（五放射相称）を持つ。' },
+  bell: { ja: '傘型', note: '波打つ縁のドームの体', earth: 'クラゲも、傘を縮めて水を押し出して進む。' },
   spore: { ja: '胞子型', note: '丸い核のまわりに針の出た体', earth: '' },
   blob: { ja: '不定形', note: '決まった形を持たない体', earth: '' },
 };
@@ -33,7 +33,7 @@ function notesOf(ctx) {
   const add = (region, key, text, earth = '', spot = 'any') => out.push({ region, key, text, earth, spot });
   if ((L.eyeN ?? 0) > 0) {
     const kind = L.eyeKind === 'compound' ? '複眼' : 'レンズの目';
-    add('eye', 'eye-n', `目は${L.eyeN}つ。${kind}。のぞき込むと、こちらを見返す`, '地球でも目は、生き物の歴史の中で40〜65回、別々に生まれたと見積もられている（Salvini-Plawen と Mayr 1977）。');
+    add('eye', 'eye-n', `目は${L.eyeN}つ。${kind}。のぞき込むと、こちらを見返す`, '目は、生き物の歴史の中で40〜65回、別々に生まれたと見積もられている（Salvini-Plawen と Mayr 1977）。');
     add('eye', 'eye-size', (L.eyeSize ?? 0) >= 0.3 ? '目は体のわりに大きい。暗いところでも見えるのかもしれない' : '目は体のわりに小さい');
   } else {
     add('eye', 'eye-none', '目がない。触れても見返さず、体全体で身をすくめる');
@@ -43,8 +43,11 @@ function notesOf(ctx) {
   add('body', 'cover', COVER_JA[L.cover] ?? '体の覆いはよく分からない');
   add('body', 'pattern', PATTERN_JA[L.pattern] ?? PATTERN_JA.plain);
   add('body', 'size', `大きさは「${hero.sizeLabel ?? '?'}」。複雑さは${hero.cx}段目（${CX_JA[hero.cx] ?? ''}）`);
+  // 慣れ（馴化）: 体に続けて何度も触れたときだけ見える行。しばらく触れないと、また身をすくめるようになる（自然回復）
+  add('body', 'habit', 'くり返し触れると、身をすくめなくなった（慣れ）。しばらく離れると、また身をすくめる',
+    'アメフラシも、くり返し触れられると、えらを引っ込めなくなる。記憶の神経のしくみを調べる出発点になった（Pinsker ほか 1970）。', 'repeat');
   if (L.limb && L.limb !== 'none' && LIMB_JA[L.limb]) {
-    add('around', 'limb', `${LIMB_JA[L.limb]}が${L.limbN}本。体のまわりでゆっくり動いている`, L.limb === 'wing' ? '地球でも飛ぶ力は、昆虫、翼竜、鳥、コウモリで別々に生まれた。' : '');
+    add('around', 'limb', `${LIMB_JA[L.limb]}が${L.limbN}本。体のまわりでゆっくり動いている`, L.limb === 'wing' ? '飛ぶ力は、昆虫、翼竜、鳥、コウモリで別々に生まれた。' : '');
   }
   add('around', 'place', `住む場所は「${hero.place}」`, '', 'ground');
   add('around', 'born', hero.parent != null ? `#${hero.born} に、系統 ${hero.parent} から分かれた` : `#${hero.born} に分かれた`);
@@ -96,6 +99,9 @@ async function main() {
   const now = () => (performance.now() - t0) / 1000;
   const shellK = hero.look?.cover === 'shell' ? 1.5 : 1;
   const wing = hero.look?.limb === 'wing';
+  // 慣れ: 体に触れた回数を、触れない時間で減らしながら数える（40秒で約1/e）。身のすくめ方は回数とともに弱まる
+  let habitN = 0, habitT = 0;
+  const habitK = () => Math.exp(-Math.max(0, habitN - 1) * 0.45);
 
   function react(t) {
     if (!tap) return null;
@@ -112,8 +118,9 @@ async function main() {
     }
     if (tap.region === 'body') {
       // 体: 身をすくめ（縮んでばねで戻る）、縁が光り、小さく震える
-      return { look, pop: spring(dt, -0.075 * shellK, 15, 5.5 / shellK), rim: decay(dt, 1, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2, 7), 0], blink: dt < 0.25 ? 0.85 : undefined,
-        limbs: { curl: Math.min(1, dt / 0.08) * decay(dt, 1, 1.8), flap: wing ? decay(dt, 0.8, 2.6) : 0, ft: dt } };   // 触手は縮み、翼は驚いてはためく
+      const h = tap.habit ?? 1;   // 慣れるほど弱く（1 → 0 へ）
+      return { look, pop: spring(dt, -0.075 * shellK * h, 15, 5.5 / shellK), rim: decay(dt, 0.35 + 0.65 * h, 3.2), shift: [Math.sin(dt * 55) * decay(dt, 2.2 * h, 7), 0], blink: dt < 0.25 * h ? 0.85 : undefined,
+        limbs: { curl: Math.min(1, dt / 0.08) * decay(dt, h, 1.8), flap: wing ? decay(dt, 0.8 * h, 2.6) : 0, ft: dt } };   // 触手は縮み、翼は驚いてはためく
     }
     // まわり: そちらを見て、少しだけ寄っていく（好奇心）。崖の火なら火がぱっと明るくなり、主役はそちらを長く見る
     const lean = Math.sin(Math.min(1, dt / 1.4) * Math.PI) * 9;
@@ -142,10 +149,11 @@ async function main() {
   const SPOT_JA = { sky: '空', ground: '地面', fire: '崖の火' };
   function record(region, spot = 'any') {
     // まわりは、触れた場所（空、地面、崖の火）の行を先に。無ければ、どこでもよい行
-    const open = x => x.region === region && !st.seen.has(x.key);
+    // 慣れの行（spot 'repeat'）は、体に続けて4回触れたときだけ。そのときは、ほかの行より先に記録する
+    const open = x => x.region === region && !st.seen.has(x.key) && (x.spot !== 'repeat' || (region === 'body' && habitN >= 4));
     const n = region === 'around'
       ? notes.find(x => open(x) && x.spot === spot) ?? notes.find(x => open(x) && x.spot === 'any')
-      : notes.find(open);
+      : notes.find(x => open(x) && x.spot === 'repeat') ?? notes.find(open);
     const k = toast.querySelector('.k'), p = toast.querySelector('p');
     k.textContent = ''; p.textContent = '';
     if (n) {
@@ -160,7 +168,8 @@ async function main() {
       const left = notes.filter(x => !st.seen.has(x.key));
       const where = region === 'around' && SPOT_JA[spot] ? SPOT_JA[spot] : REG_JA[region];
       // 次に触れる場所の手がかり: まだ行の残っている場所を1つだけ挙げる
-      const hint = left[0] ? (left[0].region === 'around' && SPOT_JA[left[0].spot] ? SPOT_JA[left[0].spot] : REG_JA[left[0].region]) : '';
+      const nx = left.find(n => n.spot !== 'repeat') ?? left[0];
+      const hint = !nx ? '' : nx.spot === 'repeat' ? '体に続けて何度も触れる' : nx.region === 'around' && SPOT_JA[nx.spot] ? SPOT_JA[nx.spot] : REG_JA[nx.region];
       k.append(`観察ノート・${where}`);
       p.textContent = left.length
         ? `${where}のことは、いまはこれ以上分からない。まだ記録していないことが${left.length}つある（たとえば${hint}）`
@@ -173,7 +182,9 @@ async function main() {
   function onTap(e) {
     const x = e.clientX, y = e.clientY;
     const { region, dir, spot } = regionAt(x, y);
-    tap = { t: now(), region, dir, spot };
+    const t = now();
+    if (region === 'body') { habitN = habitN * Math.exp(-(t - habitT) / 40) + 1; habitT = t; }
+    tap = { t, region, dir, spot, habit: region === 'body' ? habitK() : 1 };
     const rp = Object.assign(document.createElement('i'), { className: 'ripple' });
     const lb = lens.getBoundingClientRect();
     rp.style.left = `${x - lb.left}px`; rp.style.top = `${y - lb.top}px`;
@@ -202,7 +213,8 @@ async function main() {
       const rest = all.filter(n => !st.seen.has(n.key));
       if (rest.length) {
         const spots = [...new Set(rest.map(n => SPOT_JA[n.spot]).filter(Boolean))];
-        row(REG_JA[reg], 'locked', body => { body.textContent = `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる）`; });
+        const again = rest.some(n => n.spot === 'repeat') ? '。何度も触れて分かることもある' : '';
+        row(REG_JA[reg], 'locked', body => { body.textContent = `あと${rest.length}つ（${reg === 'around' && spots.length ? spots.join('、') + 'など、' : ''}${REG_JA[reg]}に触れると分かる${again}）`; });
       }
     }
     for (const n of locked) row('予告', 'locked future', body => { body.textContent = `${n.text}（${n.when}）`; });

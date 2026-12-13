@@ -127,8 +127,13 @@ export function createRenderer(canvas, { rig, scene, mode = 'v4', pull = 0.94 })
     seti(gl, L, 'uPattern', rig.pattern); seti(gl, L, 'uCover', rig.cover);
     set(gl, L, 'uBox', box); set(gl, L, 'uRes', [T.cre.w, T.cre.h]);
     set(gl, L, 'uOutline', 2.1 / ppuA); set(gl, L, 'uK', rig.smooth); set(gl, L, 'uSteps3', rig.steps3);
-    set(gl, L, 'uBlink', react?.blink ?? blinkAt(t, rig.id)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w); set(gl, L, 'uFaceK', v4 ? 1 : 0);
-    set(gl, L, 'uLook', react?.look ?? [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5]);
+    // 6回目: 出会いの一瞬（v4）。窓が開いたあと、主役がこちらに気づいて見返し、1回まばたきしてから、いつもの目の動きに戻る
+    const gIn = Math.max(0, Math.min(1, (t - 1.25) / 0.22)), gOut = Math.max(0, Math.min(1, (t - 2.7) / 0.6));
+    const greet = v4 ? gIn * (1 - gOut) : 0;
+    const idleLook = [Math.sin(t * 0.37) * 0.8, Math.sin(t * 0.53) * 0.5];
+    const greetBlink = v4 ? Math.max(0, 1 - Math.abs(t - 1.62) / 0.07) : 0;
+    set(gl, L, 'uBlink', react?.blink ?? Math.max(blinkAt(t, rig.id), greetBlink)); set(gl, L, 'uTime', t); set(gl, L, 'uH', rig.h); set(gl, L, 'uW', rig.w); set(gl, L, 'uFaceK', v4 ? 1 : 0);
+    set(gl, L, 'uLook', react?.look ?? [idleLook[0] * (1 - greet), idleLook[1] * (1 - greet)]);
     for (const [u, v] of [['uBase', c.base], ['uShade', c.shade], ['uLight', c.light], ['uBack', c.back], ['uPat', c.pat],
       ['uInk', c.ink], ['uRim', c.rim.map(x => x * (1 + 1.6 * (react?.rim ?? 0)))], ['uAccent', c.accent], ['uIris', c.iris], ['uBounce', scene.bounce]]) set(gl, L, u, v);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
