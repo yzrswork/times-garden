@@ -1,0 +1,605 @@
+{
+ "main": {
+  "real": {
+   "keyBase": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    194,
+    197
+   ],
+   "sizeUm": [
+    43.77,
+    109.425
+   ],
+   "drift": [
+    -6,
+    -3
+   ],
+   "asymOn": 0,
+   "szLevels": [
+    0,
+    0,
+    40,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 4,
+    "counts": 9,
+    "hueDrawn": 4,
+    "patterns": 4,
+    "places": 2
+   }
+  },
+  "base": {
+   "keyBase": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    194,
+    197
+   ],
+   "sizeUm": [
+    43.77,
+    109.425
+   ],
+   "drift": [
+    -6,
+    -3
+   ],
+   "asymOn": 0,
+   "szLevels": [
+    0,
+    0,
+    40,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 4,
+    "counts": 9,
+    "hueDrawn": 4,
+    "patterns": 4,
+    "places": 2
+   }
+  },
+  "A": {
+   "keyBase": {
+    "n": 40,
+    "combos": 27,
+    "maxGroup": 5,
+    "shared": 19
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 27,
+    "maxGroup": 5,
+    "shared": 19
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 27,
+    "maxGroup": 5,
+    "shared": 19
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    191,
+    201
+   ],
+   "sizeUm": [
+    43.77,
+    109.425
+   ],
+   "drift": [
+    -9,
+    1
+   ],
+   "asymOn": 0,
+   "szLevels": [
+    0,
+    0,
+    40,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 10,
+    "counts": 15,
+    "hueDrawn": 6,
+    "patterns": 4,
+    "places": 2
+   }
+  },
+  "B": {
+   "keyBase": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 23,
+    "maxGroup": 10,
+    "shared": 23
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 23,
+    "maxGroup": 10,
+    "shared": 23
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    194,
+    197
+   ],
+   "sizeUm": [
+    43.77,
+    109.425
+   ],
+   "drift": [
+    -6,
+    -3
+   ],
+   "asymOn": 8,
+   "szLevels": [
+    0,
+    0,
+    40,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 4,
+    "counts": 9,
+    "hueDrawn": 4,
+    "patterns": 4,
+    "places": 2
+   }
+  },
+  "C": {
+   "keyBase": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 21,
+    "maxGroup": 10,
+    "shared": 25
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 25,
+    "maxGroup": 7,
+    "shared": 22
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    194,
+    197
+   ],
+   "sizeUm": [
+    21.885,
+    82.06875
+   ],
+   "drift": [
+    -6,
+    -3
+   ],
+   "asymOn": 0,
+   "szLevels": [
+    25,
+    10,
+    5,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 4,
+    "counts": 9,
+    "hueDrawn": 4,
+    "patterns": 4,
+    "places": 2
+   }
+  },
+  "D": {
+   "keyBase": {
+    "n": 40,
+    "combos": 27,
+    "maxGroup": 5,
+    "shared": 19
+   },
+   "keyVis": {
+    "n": 40,
+    "combos": 28,
+    "maxGroup": 5,
+    "shared": 18
+   },
+   "keyExt": {
+    "n": 40,
+    "combos": 30,
+    "maxGroup": 5,
+    "shared": 15
+   },
+   "hueDrawn": [
+    181,
+    214
+   ],
+   "hueEngine": [
+    191,
+    201
+   ],
+   "sizeUm": [
+    21.885,
+    82.06875
+   ],
+   "drift": [
+    -9,
+    1
+   ],
+   "asymOn": 8,
+   "szLevels": [
+    25,
+    10,
+    5,
+    0,
+    0
+   ],
+   "distinct": {
+    "drift": 10,
+    "counts": 15,
+    "hueDrawn": 6,
+    "patterns": 4,
+    "places": 2
+   }
+  }
+ },
+ "synth": {
+  "real": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 5,
+    "keyExt": 5
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 2
+   },
+   "sharedPct": {
+    "keyBase": 0.49480249480249483,
+    "keyVis": 0.49480249480249483,
+    "keyExt": 0.49480249480249483
+   },
+   "hueDrawn": [
+    7,
+    214
+   ],
+   "hueEngine": [
+    11,
+    208
+   ],
+   "sizeUm": [
+    38.705000000000005,
+    104.73599999999999
+   ],
+   "hueSpreadInPlanet": {
+    "med": 28,
+    "max": 56,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  },
+  "base": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 5,
+    "keyExt": 5
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 2
+   },
+   "sharedPct": {
+    "keyBase": 0.49480249480249483,
+    "keyVis": 0.49480249480249483,
+    "keyExt": 0.49480249480249483
+   },
+   "hueDrawn": [
+    7,
+    214
+   ],
+   "hueEngine": [
+    11,
+    208
+   ],
+   "sizeUm": [
+    38.705000000000005,
+    104.73599999999999
+   ],
+   "hueSpreadInPlanet": {
+    "med": 28,
+    "max": 56,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  },
+  "A": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 5,
+    "keyExt": 5
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 2
+   },
+   "sharedPct": {
+    "keyBase": 0.3305613305613306,
+    "keyVis": 0.31392931392931395,
+    "keyExt": 0.31392931392931395
+   },
+   "hueDrawn": [
+    7,
+    215
+   ],
+   "hueEngine": [
+    9,
+    211
+   ],
+   "sizeUm": [
+    38.705000000000005,
+    104.73599999999999
+   ],
+   "hueSpreadInPlanet": {
+    "med": 33,
+    "max": 58,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  },
+  "B": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 5,
+    "keyExt": 5
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 2
+   },
+   "sharedPct": {
+    "keyBase": 0.49480249480249483,
+    "keyVis": 0.4490644490644491,
+    "keyExt": 0.4490644490644491
+   },
+   "hueDrawn": [
+    7,
+    214
+   ],
+   "hueEngine": [
+    11,
+    208
+   ],
+   "sizeUm": [
+    38.705000000000005,
+    104.73599999999999
+   ],
+   "hueSpreadInPlanet": {
+    "med": 28,
+    "max": 56,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  },
+  "C": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 5,
+    "keyExt": 5
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 2
+   },
+   "sharedPct": {
+    "keyBase": 0.49480249480249483,
+    "keyVis": 0.49480249480249483,
+    "keyExt": 0.367983367983368
+   },
+   "hueDrawn": [
+    7,
+    214
+   ],
+   "hueEngine": [
+    11,
+    208
+   ],
+   "sizeUm": [
+    19.352500000000003,
+    204.148
+   ],
+   "hueSpreadInPlanet": {
+    "med": 28,
+    "max": 56,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  },
+  "D": {
+   "planets": 69,
+   "cellsMed": 6,
+   "combos": {
+    "keyBase": 5,
+    "keyVis": 6,
+    "keyExt": 6
+   },
+   "maxGroup": {
+    "keyBase": 2,
+    "keyVis": 2,
+    "keyExt": 1
+   },
+   "sharedPct": {
+    "keyBase": 0.3305613305613306,
+    "keyVis": 0.24740124740124741,
+    "keyExt": 0.18711018711018712
+   },
+   "hueDrawn": [
+    7,
+    215
+   ],
+   "hueEngine": [
+    9,
+    211
+   ],
+   "sizeUm": [
+    19.352500000000003,
+    204.148
+   ],
+   "hueSpreadInPlanet": {
+    "med": 33,
+    "max": 58,
+    "n": 68
+   },
+   "starCount": {
+    "red": 13,
+    "yellow": 48,
+    "blue": 8
+   }
+  }
+ },
+ "check": {
+  "real": {
+   "calc": true,
+   "form": true,
+   "lookSame": true,
+   "deterministic": true
+  },
+  "base": {
+   "calc": true,
+   "form": true,
+   "lookSame": true,
+   "deterministic": true
+  },
+  "A": {
+   "calc": true,
+   "form": true,
+   "lookSame": false,
+   "deterministic": true
+  },
+  "B": {
+   "calc": true,
+   "form": true,
+   "lookSame": false,
+   "deterministic": true
+  },
+  "C": {
+   "calc": true,
+   "form": true,
+   "lookSame": true,
+   "deterministic": true
+  },
+  "D": {
+   "calc": true,
+   "form": true,
+   "lookSame": false,
+   "deterministic": true
+  }
+ },
+ "problems": [],
+ "names": {
+  "real": "本番（いまのきまり）",
+  "base": "検査（置き換え版）",
+  "A": "A 色味のずれ",
+  "B": "B 左右の非対称",
+  "C": "C 大きさ",
+  "D": "D A+B+C"
+ }
+}
