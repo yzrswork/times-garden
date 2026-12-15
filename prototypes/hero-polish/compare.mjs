@@ -15,6 +15,7 @@ const args = process.argv.slice(2);
 const out = resolve(args.find(a => !a.startsWith('--')) ?? join(ROOT, 'prototypes/hero-polish/out'));
 const T = Number(args.find(a => a.startsWith('--t='))?.slice(4) ?? 3);
 const crop = args.includes('--crop');
+const motion = args.find(a => a.startsWith('--motion='))?.slice(9).split(',').map(Number);   // 試作13 だけを2つの時刻で撮り、窓のまわりを並べる（動きの確認）
 const live = Number(args.find(a => a.startsWith('--live='))?.slice(7) ?? 0);   // 動かしたまま N 秒待って撮る（解像度の自動調整が効いたあとの見え方）
 const SUBJECTS = { 2388: '', c2820: 'subject=c2820', 2351: 'id=2351' };
 const only = args.find(a => a.startsWith('--only='))?.slice(7).split(',') ?? Object.keys(SUBJECTS);
@@ -52,6 +53,21 @@ async function open(dir, q, t) {
 
 for (const key of only) {
   const q = SUBJECTS[key] ?? key;
+  if (motion) {
+    const fs = [];
+    for (const t of motion) { await open('hero-polish', q, t); const f = join(out, `motion-${key}-t${t}.png`); await page.screenshot({ path: f }); fs.push(f); }
+    execFileSync('python3', ['-c', `
+from PIL import Image, ImageDraw
+import sys
+box = (20, 296, 760, 1050)
+ims = [Image.open(f).convert('RGB').crop(box) for f in sys.argv[2:]]
+im = Image.new('RGB', (740 * len(ims) + 16 * (len(ims) - 1), 754), (0, 0, 0))
+for i, c in enumerate(ims): im.paste(c, (i * 756, 0))
+im.save(sys.argv[1], 'WEBP', quality=90, method=6)
+`, join(out, `motion-${key}.webp`), ...fs]);
+    console.log(`${key}: 時刻 ${motion.join('、')} を並べた`);
+    continue;
+  }
   const files = [];
   for (const dir of ['hero-screen', 'hero-polish']) {
     await open(dir, q, T);

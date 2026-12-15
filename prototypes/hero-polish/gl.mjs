@@ -173,6 +173,7 @@ export function createRenderer(canvas, { rig, scene, pull = 0.94, level: fixedLe
     T = {
       cre: target(gl, cs, cs), cb0: target(gl, cs / 4, cs / 4), cb1: target(gl, cs / 4, cs / 4),
       bg: target(gl, W, H), hb: target(gl, ls / 2, ls / 2), hn: target(gl, ls, ls),
+      hm: scene.hab > 1.5 ? target(gl, ls, ls) : target(gl, 1, 1),   // 2回目: 陸の中景（崖と近い丘）。くっきり
     };
     bake();
   }
@@ -212,6 +213,8 @@ export function createRenderer(canvas, { rig, scene, pull = 0.94, level: fixedLe
     for (const u of ['uBg0', 'uBg1', 'uGlow', 'uAccent', 'uWater0', 'uWater1', 'uGround', 'uGroundTop', 'uLand', 'uInk']) set(gl, Hb, u, scene.colors[u]);
     to(T.hb); set(gl, Hb, 'uRes', [T.hb.w, T.hb.h]); set(gl, Hb, 'uLayer', 0); quad('bake', T.hb.w, T.hb.h);
     to(T.hn); gl.useProgram(P.hab.p); set(gl, Hb, 'uRes', [T.hn.w, T.hn.h]); set(gl, Hb, 'uLayer', 1); quad('bake', T.hn.w, T.hn.h);
+    if (scene.hab > 1.5) { to(T.hm); set(gl, Hb, 'uRes', [T.hm.w, T.hm.h]); set(gl, Hb, 'uLayer', 2); quad('bake', T.hm.w, T.hm.h); }
+    else { to(T.hm); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     const tmp = target(gl, T.hb.w, T.hb.h);
     blur(T.hb, tmp, T.hb.w, T.hb.h, 1, 'bake');   // ぼかしは1回（2回では水面や遠景の形が消えた）
     drop(gl, tmp);
@@ -261,6 +264,7 @@ export function createRenderer(canvas, { rig, scene, pull = 0.94, level: fixedLe
     seti(gl, L, 'uPattern', rig.pattern); seti(gl, L, 'uCover', rig.cover);
     set(gl, L, 'uBox', box); set(gl, L, 'uRes', [cs, cs]);
     set(gl, L, 'uOutline', ow);
+    { const dx = layout.star[0] - lens[0], dy = layout.star[1] - lens[1], dl = Math.hypot(dx, dy) || 1; set(gl, L, 'uL', [dx / dl * 0.65, dy / dl * 0.65, 0.76]); }
     // 求める距離の上限: 輪郭と縁の光、発光のにじみ、体が後ろの層に落とす陰の届く範囲
     const hasBack = rig.polys.some(p => p.group === 1) || rig.strands.some(s => s.back) || rig.membranes.some(mb => mb.group === 3);
     set(gl, L, 'uCut', 4 + ow * 2 + (rig.pattern === 4 ? 28 : 0) + (hasBack ? Math.min(rig.h, rig.w) * 0.42 * 0.5 : 0)); set(gl, L, 'uK', rig.smooth); set(gl, L, 'uSteps3', rig.steps3);
@@ -292,7 +296,7 @@ export function createRenderer(canvas, { rig, scene, pull = 0.94, level: fixedLe
     const C = P.compose.loc;
     const bind = (unit, tex, name) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); seti(gl, C, name, unit); };
     bind(0, T.bg.tex, 'uBg'); bind(1, map.tex, 'uMap'); bind(2, T.hb.tex, 'uHabB'); bind(3, T.hn.tex, 'uHabN');
-    bind(4, T.cre.tex, 'uCre'); bind(5, T.cb0.tex, 'uCreBloom');
+    bind(4, T.cre.tex, 'uCre'); bind(5, T.cb0.tex, 'uCreBloom'); bind(6, T.hm.tex, 'uHabM');
     gl.activeTexture(gl.TEXTURE0);
     set(gl, C, 'uView', view); set(gl, C, 'uRes', [canvas.width, canvas.height]); set(gl, C, 'uDpr', k); set(gl, C, 'uTime', t);
     set(gl, C, 'uSeed', scene.seed); set(gl, C, 'uLensOpen', lensOpen); set(gl, C, 'uHab', scene.hab); set(gl, C, 'uFire', scene.fire ? 1 : 0);
@@ -300,7 +304,7 @@ export function createRenderer(canvas, { rig, scene, pull = 0.94, level: fixedLe
     set(gl, C, 'uPlanet', planet); set(gl, C, 'uLens', lens);
     set(gl, C, 'uShadow', [pl.coreP[0], groundY, spread, spread * 0.22]);
     set(gl, C, 'uFace', [(faceP[0] - lens[0]) / R, (faceP[1] - lens[1]) / R]);
-    for (const u of ['uBg1', 'uGlow', 'uAccent', 'uWater1', 'uGround', 'uInk']) set(gl, C, u, scene.colors[u]);
+    for (const u of ['uBg0', 'uBg1', 'uGlow', 'uAccent', 'uWater0', 'uWater1', 'uGround', 'uInk']) set(gl, C, u, scene.colors[u]);
     quad('compose', canvas.width, canvas.height);
   }
 

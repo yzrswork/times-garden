@@ -66,18 +66,22 @@ vec4 sdSegG(vec2 p, vec2 a, vec2 b, float ra, float rb){
   return vec4(l - r, q / max(l, 1e-5), r);
 }
 float sdPoly(vec2 p, int s, int n, out vec2 g){
-  vec2 v0 = P(s); float d = dot(p - v0, p - v0), sg = 1.; vec2 bb = p - v0;
+  vec2 v0 = P(s); float d = dot(p - v0, p - v0), sg = 1.; vec2 bb = p - v0; float d2 = 1e9;
   for (int i = 0; i < n; i++){
     int j = i == 0 ? n - 1 : i - 1;
     vec2 vi = P(s + i), vj = P(s + j), e = vj - vi, w = p - vi;
     vec2 b = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0., 1.);
     float db = dot(b, b);
-    if (db < d){ d = db; bb = b; }
+    if (db < d){ d2 = d; d = db; bb = b; } else d2 = min(d2, db);
     bvec3 c = bvec3(p.y >= vi.y, p.y < vj.y, e.x * w.y > e.y * w.x);
     if (all(c) || all(not(c))) sg = -sg;
   }
-  g = sg * bb / max(sqrt(d), 1e-5);
-  return sg * sqrt(d);
+  float r1 = sqrt(d), r2 = sqrt(d2);
+  // 2回目: 内側で、いちばん近い辺と2番目に近い辺がほぼ同じ近さのところ（とげの中心線）は勾配を弱める。
+  //   多角形の距離場の勾配は中心線で折れ、腕が円錐のような稜線に見えていた。弱めた勾配は法線を上向きにして、稜線を丸くする
+  float flat_ = sg < 0. ? smoothstep(0., .6 * r1 + .4, r2 - r1) : 1.;
+  g = sg * bb / max(r1, 1e-5) * flat_;
+  return sg * r1;
 }
 // 試作13: 距離と、その勾配（解析的）と、その場所の太さを一緒に持つ (d, gx, gy, r)。
 // 画面の微分（dFdx）の勾配は 2x2 画素ごとに一定で、細い触手のつやと縁の光が段々になっていた。
@@ -98,12 +102,12 @@ vec3 nrm(float d, vec2 g, float R){
   float k = clamp(-d / R, 0., 1.); float z = sqrt(max(0., 1. - (1. - k) * (1. - k)));
   return normalize(vec3(g * (1. - z * .8), z * .85 + .1));
 }
-const vec3 L = vec3(-.42, -.5, .76);   // palette.mjs の LIGHT と同じ向き（左上から）
-const vec2 RIM = vec2(-.62, -.78);
+// 2回目: 主光の向きは、窓から見た恒星の方向（gl.mjs が渡す。試作10 の固定の左上とほぼ同じ向きになる）
+uniform vec3 uL;
 
 // やわらかいセル陰影: 段（陰、地の色、光）は残し、境目を広くぼかす。光は回り込ませる（wrap）
 vec3 cel(vec3 alb, vec3 n, float steps3){
-  float lam = dot(n, normalize(L));
+  float lam = dot(n, normalize(uL));
   float w = (lam + .12) / 1.12;
   float a1 = smoothstep(.34, .6, w), a2 = smoothstep(.76, .94, w);
   vec3 sh = alb * uShade / max(uBase, vec3(.02));
@@ -139,6 +143,9 @@ vec3 wingColor(vec3 root, vec3 tip, vec3 bone, vec4 w, float d, float aa, float 
   float t = clamp(w.z, 0., 1.);
   vec3 c = mix(root, tip, smoothstep(.0, .9, t));
   c += uRim * (1. - smoothstep(0., 2.4, -(d + ow))) * .25;
+  // 2回目: 薄い膜の透け。先ほど光を通して明るく、骨の近くは膜が厚く見えて少し沈む
+  c += mix(uRim, uLight, .4) * .16 * smoothstep(.25, 1., t) * smoothstep(0., 2.5, w.y);
+  c *= mix(.8, 1., smoothstep(0., 1.6, min(w.x, w.y)));
   float am = mix(.9, .55, smoothstep(.1, .9, t));
   float fin = 1. - smoothstep(-aa, aa, w.y);
   c = mix(c, bone * .78, fin);
@@ -202,6 +209,7 @@ void main(){
 
   float px = uBox.z / uRes.x;
   vec2 gB = normalize(fB.yz + 1e-6), gK = normalize(fK.yz + 1e-6);
+  vec2 gBn = fB.yz / max(1., length(fB.yz));   // 法線用（長さ1以下のまま）
   float aa = px * 1.2;
   float ow = uOutline;
 
@@ -229,7 +237,7 @@ void main(){
   }
   // 3. 体
   {
-    vec3 n = nrm(dB, gB, max(fB.w, ow * 1.5));
+    vec3 n = nrm(dB, gBn, max(fB.w, ow * 1.5));
     vec3 alb = uBase;
     float inCore = 1. - smoothstep(-1.2, 0., dCore);
     if (uPattern == 1){
@@ -254,7 +262,7 @@ void main(){
       alb = mix(alb, alb * .74, (1. - smoothstep(.03, .11, arc)) * step(f.y, .62) * k * inCore * .75);
     }
     vec3 c = cel(alb, n, uSteps3);
-    float lam = dot(n, normalize(L));
+    float lam = dot(n, normalize(uL));
     // 柔らかい陰（AO）: 部品のつなぎ目のくぼみ
     float crease = clamp((dMin - dB) / max(uK * .22, .3), 0., 1.);
     float ao = 1. - .38 * smoothstep(0., 1., crease);
@@ -266,10 +274,10 @@ void main(){
     c = mix(c, c * .76, uFaceK * smoothstep(.15, .75, gB.y) * inCore * (1. - smoothstep(.1, 1., -dB / R)));
     // 薄い所の透け: 縁の内側と細い触手に、光を通した色。光から遠い側ほど強い
     float thin = 1. - smoothstep(0., 3.2, -dB);
-    float away = smoothstep(-.2, .8, dot(gB, -normalize(L.xy)));
+    float away = smoothstep(-.2, .8, dot(gB, -normalize(uL.xy)));
     c += mix(uLight, uRim, .55) * thin * (.08 + .14 * away);
     // やわらかいハイライト（濡れた肌）と、小さな強い光
-    vec3 H = normalize(normalize(L) + vec3(0., 0., 1.));
+    vec3 H = normalize(normalize(uL) + vec3(0., 0., 1.));
     float sp = pow(max(dot(n, H), 0.), 26.);
     c += vec3(1.) * sp * (uCover == 3 ? .36 : .14) + vec3(1.) * smoothstep(.95, .99, lam) * .06;
     // 下からの照り返し（水底や地面の色）
@@ -281,7 +289,7 @@ void main(){
     OVER(c, a)
     // 縁の光: 光の当たる側の外縁。試作10 の step（硬い切り替え）をやめた
     float rimBand = (1. - smoothstep(0., 1.8, -(dB + ow))) * (1. - smoothstep(-aa, aa, dB + ow));
-    float facing = smoothstep(.1, .8, dot(gB, RIM));
+    float facing = smoothstep(.1, .8, dot(gB, normalize(uL.xy)));
     add += uRim * rimBand * (facing * .6 + .07) * a;
     if (uPattern == 4){
       float pulse = .75 + .25 * sin(uTime * 2.1);
@@ -417,17 +425,25 @@ uniform vec3 uBg0, uBg1, uGlow, uAccent, uWater0, uWater1, uGround, uGroundTop, 
 uniform float uLensPx;       // 窓の半径（CSS px）
 out vec4 o;
 
-vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
-  float farY = .11 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .2 - .045 * abs(sin(u.x * 2.7 + uSeed));
+// 2回目: 陸の遠い山なみ（ぼかす層）と、中景の崖と近い丘（くっきり描く層）を分けた。
+//   ピントの面は主役とその足元の地面。ぼかすのは遠い層だけ（1回目は崖までぼけて沈んだ）
+float farLine(vec2 u){ return .11 - (fbm2(vec2(u.x * 2.1 + uSeed * .7, 7.)) - .5) * .2 - .045 * abs(sin(u.x * 2.7 + uSeed)); }
+vec3 landFar(vec3 col, vec2 u, vec3 hor, vec3 mid){
+  float farY = farLine(u);
   vec3 farC = mid * .62 + hor * .16;
   col = mix(col, farC, smoothstep(farY - .004, farY + .004, u.y));
   col += hor * .12 * exp(-abs(u.y - farY) * 70.) * step(u.y, farY + .01);
-  // 遠い山なみのふもとに、もや（空気の層）
   col = mix(col, hor * .55 + mid * .3, .35 * exp(-abs(u.y - farY - .06) * 18.) * step(farY, u.y));
+  return col;
+}
+// 乗算済みアルファ（rgb, a）
+vec4 landMid(vec2 u, vec3 hor, vec3 mid){
+  vec4 m = vec4(0.);
   float nearY = .29 - (fbm2(vec2(u.x * 1.5 + uSeed + 3., 2.)) - .5) * .1;
   vec3 nearC = mix(uGround, uBg1, .6) * .3;
-  col = mix(col, nearC, smoothstep(nearY - .004, nearY + .004, u.y));
-  col += hor * .1 * exp(-abs(u.y - nearY) * 90.) * step(u.y, nearY + .006);
+  float an = smoothstep(nearY - .004, nearY + .004, u.y);
+  m = vec4(nearC * an, an);
+  m.rgb += hor * .1 * exp(-abs(u.y - nearY) * 90.) * step(u.y, nearY + .006);
   for (int k = 0; k < 2; k++){
     float sgn = k == 0 ? -1. : 1.;
     vec2 c = k == 0 ? vec2(-1.02, .16) : vec2(1.06, .26);
@@ -439,57 +455,45 @@ vec3 landLayers(vec3 col, vec2 u, vec3 hor, vec3 mid){
       vec3 cliff = mix(mix(uGround, uBg1, .5), mid, .3) * .66;
       float strata = smoothstep(.35, .5, abs(fract(q.y * 13. + sin(q.x * 6.) * .2) - .5));
       cliff *= .86 + .14 * strata;
-      float inner = smoothstep(-.12, 0., d) * step(0., -sgn * q.x);
-      cliff += mix(hor, uGlow, .3) * .55 * inner;
+      cliff = mix(cliff, hor * .4 + mid * .3, .1 * smoothstep(-.2, .5, q.y));   // 下ほどわずかにもやへ（1回目の .25 から弱めた）
+      // 崖の縁に細い暗い輪郭。その内側に、窓の内側を向く縁の光（輪郭で光を消さない）
+      cliff = mix(cliff, uInk * 1.2, smoothstep(-.006, -.0015, d) * .6);
+      float inner = smoothstep(-.12, -.004, d) * (1. - smoothstep(-.004, -.001, d)) * step(0., -sgn * q.x);
+      cliff += mix(hor, uGlow, .3) * .6 * inner;
       cliff = mix(cliff, cliff * 1.4 + hor * .14, smoothstep(.035, 0., abs(q.y + hb.y - .02)) * .8);
-      // 崖の下ほどもやに沈む
-      cliff = mix(cliff, hor * .4 + mid * .3, .25 * smoothstep(-.2, .5, q.y));
-      col = mix(col, cliff, 1. - smoothstep(-.004, .004, d));
       if (k == 0){
         vec2 cv = (u - vec2(-.8, .06)) / vec2(.075, .05);
         float cave = length(vec2(cv.x, max(cv.y, 0.) * 1.4 + min(cv.y, 0.)));
-        col = mix(col, uInk * 1.4, (1. - smoothstep(.92, 1.08, cave)) * .9);
+        cliff = mix(cliff, uInk * 1.4, (1. - smoothstep(.92, 1.08, cave)) * .9);
       }
+      float a = 1. - smoothstep(-.003, .003, d);
+      m = vec4(cliff * a + m.rgb * (1. - a), a + m.a * (1. - a));
     }
   }
-  return col;
+  return m;
 }
 
 vec4 back(vec2 u){
   vec3 col;
   bool land = uHab > 1.5, deep = uHab > .5 && uHab < 1.5;
   vec3 mid = mix(uBg1 * 1.1, uAccent, .11);
+  float a = 0.;
   if (!land){
     col = mix(uWater0, uWater1, smoothstep(-1., 1., u.y));
-    if (!deep){
-      float surf = -.80 + .012 * sin(u.x * 16.) + .008 * sin(u.x * 31.);
-      col = mix(col, mix(uWater0 * 1.8 + .08, uGlow, .35), smoothstep(surf + .02, surf - .02, u.y));
-      col += uGlow * .5 * exp(-abs(u.y - surf) * 90.);
-      // 水面の下に、光が散ってできる明るい層（水の中の空気遠近）
-      col += mix(uGlow, uWater0, .5) * .1 * exp(-max(u.y - surf, 0.) * 3.2);
-    }
+    // 水面の帯と波は合成で毎フレーム描く（2回目）。ここには水面の下の明るい層だけ
+    if (!deep) col += mix(uGlow, uWater0, .5) * .1 * exp(-max(u.y + .8, 0.) * 3.2);
   } else {
     vec3 top = uBg0 * 1.15 + uAccent * .02, hor = mix(uGlow, uAccent, .5) * .45;
     col = mix(top, mid, smoothstep(-1., -.1, u.y));
     col = mix(col, hor, smoothstep(-.15, .38, u.y));
     col += mix(uGlow, uAccent, .3) * .3 * exp(-length((u - vec2(.35, .42)) * vec2(.7, 2.4)) * 2.2);
-    vec2 sc = floor(u * 26.), sf = fract(u * 26.) - .5;
-    float sh = hash12(sc + uSeed);
-    if (sh > .955) col += uGlow * smoothstep(.16, .0, length(sf - (vec2(hash12(sc + 3.), hash12(sc + 5.)) - .5) * .6)) * .7 * smoothstep(.1, -.6, u.y);
     col = mix(col * .78, col, smoothstep(-.9, .1, u.y));
     col += mix(uGlow, uAccent, .4) * .3 * exp(-abs(u.y - .07) * 13.);
-    for (int k = 0; k < 2; k++){
-      float fk = float(k);
-      float cy = -.42 + fk * .3;
-      float n = fbm2(vec2(u.x * (1.4 + fk * .6) + uSeed + fk * 4., fk * 3.));
-      float band = smoothstep(.07 + n * .05, .0, abs(u.y - cy - (n - .5) * .12)) * smoothstep(.42, .62, n);
-      vec3 cc = mix(mid * 1.25, hor * 1.15, smoothstep(cy - .05, cy + .05, u.y) * .6 + fk * .3);
-      col = mix(col, cc, band * (.55 - fk * .1) * .55);
-    }
-    col = landLayers(col, u, hor, mid);
+    // 空の星と雲は合成で毎フレーム（またたき、流れ）。a は空が見える割合（遠い山なみの上）
+    float farY = farLine(u);
+    a = 1. - smoothstep(farY - .01, farY + .01, u.y);
+    col = landFar(col, u, hor, mid);
   }
-  vec2 lightC = uFace + vec2(0., .04);
-  col += uGlow * (.13 + .07 * (land ? -.9 : 1.)) * exp(-length((u - lightC) * vec2(1., 1.3)) * 3.2);
   float ground = land ? (uGroundY > -5. ? uGroundY : .3) : .56;
   if (!land){
     for (int k = 0; k < 2; k++){
@@ -498,10 +502,9 @@ vec4 back(vec2 u){
       vec3 far = mix(col, uWater1 * .55 + uGround * .45, .38 - fk * .14);
       col = mix(col, far, smoothstep(ridge - .004, ridge + .004, u.y));
     }
-    // 水底の近くに沈む、濁りの層
     col = mix(col, uWater1 * .9 + uGlow * .03, .3 * smoothstep(ground - .25, ground + .1, u.y));
   }
-  return vec4(col, 0.);
+  return vec4(col, a);
 }
 
 // 地面: 角を丸めた塊を、なめらかにつなぐ（試作10 は四角いブロックが並んでいた）。
@@ -526,8 +529,10 @@ float groundSD(vec2 u, out float top, out float crease){
       d -= .014 * bump * smoothstep(.05, .0, abs(u.y - tp)) * step(abs(u.x - cx), w - .03);
       d -= .018 * sin(u.x * 9. + fk * 1.3 + uSeed) * smoothstep(.06, .0, abs(u.y - tp));
     }
+    // 2回目: 上面の高さは、弧になった実際の上面に合わせる（平らな箱の上面で測ると、草の帯の厚みが場所でばらついて縁がぼやけた）
+    float qx = clamp(u.x - cx, -w, w), tl = tp + .02 - .05 * qx * qx / (w * w);
     float h = max(.09 - abs(dG - d), 0.) / .09;
-    top = d < dG ? mix(tp, top, h * .5) : mix(top, tp, h * .5);
+    top = d < dG ? mix(tl, top, h * .5) : mix(top, tl, h * .5);
     dG = smin(dG, d, .09); dMin = min(dMin, d);
   }
   crease = clamp((dMin - dG) / .02, 0., 1.);
@@ -548,22 +553,22 @@ vec4 near(vec2 u, vec2 p){
     g += mix(uGlow, uGroundTop, .5) * .2 * (1. - smoothstep(-.01, .06, y));
   } else {
     vec3 grass = mix(mix(uGroundTop, uLand, .5), uGlow, .1) * 1.3;
-    float cap = 1. - smoothstep(.04, .075, y + .01 * sin(u.x * 33.));
+    float cap = 1. - smoothstep(.05, .06, y + .01 * sin(u.x * 33.));   // 2回目: 草の下の縁をはっきり（試作10 と同じ幅）
     g = mix(g, grass, cap);
-    g = mix(g, grass * 1.3, (1. - smoothstep(-.02, .02, y)) * .7);
+    g = mix(g, grass * 1.4, (1. - smoothstep(-.02, .012, y)) * .85);
     g = mix(g, g * .65, smoothstep(.05, .08, y) * (1. - smoothstep(.08, .16, y)));
     g = mix(g, mix(uGround, uGlow, .18) * .9, .45 * smoothstep(.08, .25, y));
     g += mix(uGlow, uAccent, .4) * .06 * smoothstep(.1, .3, y) * (1. - smoothstep(.3, .7, y));
     g *= .45 + .55 * exp(-pow(u.x - uShadowX, 2.) * 2.4);
   }
   // 柔らかい陰: つなぎ目のくぼみと、塊の縁の内側（丸みの陰）
-  g *= 1. - .4 * crease * smoothstep(-.01, .03, y) * (1. - smoothstep(.06, .16, y));
-  g *= mix(.72, 1., smoothstep(0., .05, -dG + .0));
+  g *= 1. - .4 * crease * smoothstep(.07, .1, y) * (1. - smoothstep(.1, .2, y));
+  if (!land) g *= mix(.72, 1., smoothstep(0., .05, -dG));   // 丸みの陰は海だけ（陸では草の上面を暗くしていた）
   // 遠い両端ほどもやに沈む（空気の層）
   vec3 haze = land ? mix(uGlow, uAccent, .5) * .2 : uWater1 * .9;
-  g = mix(g, haze, .2 * smoothstep(.5, 1., abs(u.x)));
-  // 輪郭: 生き物より細く淡い線（地面は主役より奥）
-  g = mix(g, mix(uInk, g, .35), smoothstep(-px * 1.6, 0., dG));
+  g = mix(g, haze, (land ? .08 : .2) * smoothstep(.6, 1., abs(u.x)));
+  // 輪郭: 地面は主役の足元でピントの面にある。陸は暗い輪郭で上面の縁を立てる（1回目は淡すぎて縁が沈んだ）
+  g = mix(g, mix(uInk, g, land ? .08 : .35), smoothstep(-px * 1.6, 0., dG));
   float a = 1. - smoothstep(-px * .6, px * .6, dG - px * 1.);
   return vec4(g * a, a);
 }
@@ -573,11 +578,16 @@ void main(){
   vec2 u = t * 2. - 1.;
   if (uLayer < .5){
     vec4 b = back(u);
-    // a: 水底の光の網を受ける割合（地面の上面の近く）
-    float topY, crease; float dG = groundSD(u, topY, crease);
-    b.a = (uHab < .5 ? 1. : 0.) * (1. - smoothstep(0., .1, u.y - topY)) * step(dG, .01);
+    if (uHab < .5){   // 浅い海: a は水底の光の網を受ける割合（地面の上面の近く）
+      float topY, crease; float dG = groundSD(u, topY, crease);
+      b.a = (1. - smoothstep(0., .1, u.y - topY)) * step(dG, .01);
+    }
     o = b;
-  } else o = near(u, u * uLensPx);
+  } else if (uLayer < 1.5) o = near(u, u * uLensPx);
+  else {
+    vec3 mid = mix(uBg1 * 1.1, uAccent, .11), hor = mix(uGlow, uAccent, .5) * .45;
+    o = uHab > 1.5 ? landMid(u, hor, mid) : vec4(0.);
+  }
 }`;
 
 /* ---------- 毎フレーム: 生き物の明るいところだけ（ブルーム） ---------- */
@@ -617,8 +627,8 @@ export const COMPOSE_FS = COMMON + `
 uniform vec2 uView, uRes; uniform float uDpr, uTime, uSeed, uLensOpen, uHab, uFire, uLite;
 uniform vec3 uPlanet, uLens;
 uniform vec4 uShadow; uniform vec2 uFace;
-uniform sampler2D uBg, uMap, uHabB, uHabN, uCre, uCreBloom;
-uniform vec3 uBg1, uGlow, uAccent, uWater1, uGround, uInk;
+uniform sampler2D uBg, uMap, uHabB, uHabN, uHabM, uCre, uCreBloom;
+uniform vec3 uBg0, uBg1, uGlow, uAccent, uWater0, uWater1, uGround, uInk;
 out vec4 o;
 
 vec3 planetDisk(vec2 p, vec3 col){
@@ -730,6 +740,35 @@ void main(){
     vec4 hb = texture(uHabB, luv);
     vec3 h = hb.rgb;
     float t = uTime;
+    // 2回目: 焼き置きで止まっていた動きを、合成で安い式だけ重ねて戻す（窓の中でも、その場所の行だけ計算する）
+    if (!land && uHab < .5 && u.y < -.66){
+      // 水面の帯と波（試作10 と同じ式。遠いので縁を少しやわらかく）
+      float surf = -.80 + .012 * sin(u.x * 16. + t * 1.3) + .008 * sin(u.x * 31. - t * 2.1);
+      h = mix(h, mix(uWater0 * 1.8 + .08, uGlow, .35), smoothstep(surf + .026, surf - .026, u.y));
+      h += uGlow * .5 * exp(-abs(u.y - surf) * 75.);
+    }
+    if (land && hb.a > .01){
+      vec3 mid = mix(uBg1 * 1.1, uAccent, .11), hor = mix(uGlow, uAccent, .5) * .45;
+      // 空の星（ゆっくりまたたく）
+      vec2 sc = floor(u * 26.), sf = fract(u * 26.) - .5;
+      float sh = hash12(sc + uSeed);
+      if (sh > .955 && u.y < .1){
+        float tw = .6 + .4 * sin(t * (1. + sh * 2.) + sh * 40.);
+        h += uGlow * smoothstep(.16, .0, length(sf - (vec2(hash12(sc + 3.), hash12(sc + 5.)) - .5) * .6)) * tw * .7 * smoothstep(.1, -.6, u.y) * hb.a;
+      }
+      // 横に流れる雲（平たい帯）。帯の近くの行だけ計算する
+      for (int k = 0; k < 2; k++){
+        float fk = float(k);
+        float cy = -.42 + fk * .3;
+        if (abs(u.y - cy) > .16) continue;
+        float n = fbm2(vec2(u.x * (1.4 + fk * .6) + t * (.01 + fk * .006) + uSeed + fk * 4., fk * 3.));
+        float band = smoothstep(.07 + n * .05, .0, abs(u.y - cy - (n - .5) * .12)) * smoothstep(.42, .62, n);
+        vec3 cc = mix(mid * 1.25, hor * 1.15, smoothstep(cy - .05, cy + .05, u.y) * .6 + fk * .3);
+        h = mix(h, cc, band * (.55 - fk * .1) * .55 * hb.a);
+      }
+    }
+    // 主役の背後の淡い光。顔について行く（入場の跳ねにも）
+    h += uGlow * (.13 + .07 * (land ? -.9 : 1.)) * exp(-length((u - uFace - vec2(0., .04)) * vec2(1., 1.3)) * 3.2);
     if (!land && uHab < .5){
       // 光の筋: 斜め上から。試作10 より幅を広く、縁をやわらかく、ゆっくり明滅する
       float x = u.x + u.y * .38;
@@ -753,6 +792,9 @@ void main(){
         float wingV = abs(d2.x) * .35 - d2.y * .9 * (1. + .4 * sin(t * 5. + fk));
         h = mix(h, mix(uBg1 * 1.1, uAccent, .11) * .6, smoothstep(.9, .5, length(vec2(d2.x, wingV))) * .5);
       }
+      // 中景: 崖と近い丘（くっきり。焼き置き）
+      vec4 hm = texture(uHabM, luv);
+      h = hm.rgb + h * (1. - hm.a);
       // 崖の横穴の火（痕跡の段階）
       if (uFire > .5 && length(u - vec2(-.8, .08)) < .45){
         float fl = .75 + .25 * sin(t * 9.) * sin(t * 5.3 + 1.) + .1 * sin(t * 17.);

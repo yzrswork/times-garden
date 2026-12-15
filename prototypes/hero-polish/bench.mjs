@@ -1,5 +1,5 @@
 // 試作13 の負荷の比べ: 試作10 と試作13 を同じ条件で測る。
-//   node prototypes/hero-polish/bench.mjs [--n=20] [--only=2388,c2820,2351]
+//   node prototypes/hero-polish/bench.mjs [--n=20] [--only=2388,c2820,2351] [--runs=hero-screen:0,hero-polish:0]
 // 測るもの（主役ごと、解像度の段ごと）:
 //   - 1フレームの描画時間の中央値: frame() を直接呼び、1画素を読み戻して描き終わるのを待つ（ヘッドレス Chromium、ソフトウェア描画）。
 //     実機の GPU の目安にはならない。同じ機械で並べた相対の比べとしてだけ使う
@@ -54,7 +54,7 @@ async function run(dir, q, steps) {
     const setupMs = performance.now() - tb;
     for (let i = 0; i < steps; i++) r.adapt(2100, 20);   // 解像度を1段ずつ下げる（試作10 は 1 → 0.75 → 0.5）
     let bakeMs = null;
-    if (dir === 'hero-polish') { const t0 = performance.now(); r.rebake(); sync(); bakeMs = performance.now() - t0; }
+    if (dir.startsWith('hero-polish')) { const t0 = performance.now(); r.rebake(); sync(); bakeMs = performance.now() - t0; }
     for (let i = 0; i < 3; i++) { r.frame(3 + i / 30, 1); sync(); }
     const ms = [];
     let draws = 0, pxs = [], st = null;
@@ -74,9 +74,12 @@ const fmt = n => (n / 1e6).toFixed(2) + 'M';
 const rows = [];
 for (const key of only) {
   const q = SUBJECTS[key] ?? key;
-  for (const [dir, steps] of [['hero-screen', 0], ['hero-polish', 0], ['hero-screen', 2], ['hero-polish', 1], ['hero-polish', 2], ['hero-polish', 3], ['hero-polish', 4]]) {
+  // --runs=dir:段,dir:段 で測る組を指定できる（例: 1回目のコードを一時的に別の名前で置いて、同じ回に交互に測る）
+  const runs = args.find(x => x.startsWith('--runs='))?.slice(7).split(',').map(x => { const [d, n] = x.split(':'); return [d, Number(n)]; })
+    ?? [['hero-screen', 0], ['hero-polish', 0], ['hero-screen', 2], ['hero-polish', 1], ['hero-polish', 2], ['hero-polish', 3], ['hero-polish', 4]];
+  for (const [dir, steps] of runs) {
     const r = await run(dir, q, steps);
-    const tag = dir === 'hero-screen' ? `試作10 x${r.scale}` : `試作13 段${r.level}（画面 x${r.scale}、主役 x${r.cre}）`;
+    const tag = dir === 'hero-screen' ? `試作10 x${r.scale}` : `${dir === 'hero-polish' ? '試作13' : dir} 段${r.level}（画面 x${r.scale}、主役 x${r.cre}）`;
     const total = r.pxs.reduce((a, b) => a + b, 0);
     let detail;
     if (r.st) detail = Object.entries(r.st.px).map(([k, v]) => `${k} ${fmt(v)}`).join('、');
